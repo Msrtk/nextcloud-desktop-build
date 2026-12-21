@@ -299,6 +299,29 @@ jobs:
 
           New-Item -ItemType Directory -Path $output -Force | Out-Null
 
+          # Fix a missing import in the pinned Craft blueprint.
+          $blueprint = Join-Path $root 'craft\blueprints\locations\craft-blueprints-nextcloud\nextcloud-client\nextcloud-client.py'
+          if (!(Test-Path -LiteralPath $blueprint)) {
+              throw "Craft blueprint not found: $blueprint"
+          }
+
+          $source = [IO.File]::ReadAllText($blueprint)
+          $needle = 'self.blacklist_file.append(os.path.join('
+          $replacement = "self.blacklist_file.append(__import__('os').path.join("
+
+          if ($source.Contains($needle)) {
+              if ($source.Split(@($needle), [StringSplitOptions]::None).Count -ne 2) {
+                  throw 'Unexpected number of os.path.join calls'
+              }
+              $source = $source.Replace($needle, $replacement)
+              [IO.File]::WriteAllText(
+                  $blueprint, $source,
+                  [Text.UTF8Encoding]::new($false)
+              )
+              Write-Host 'CRAFT_BLUEPRINT_OS_FIX=PASS'
+          } else {
+              throw 'Expected Craft blueprint statement not found'
+          }
           craft nsis
 
           $started = [DateTime]::UtcNow
