@@ -300,7 +300,7 @@ jobs:
           New-Item -ItemType Directory -Path $output -Force | Out-Null
 
           # Fix a missing import in the pinned Craft blueprint.
-          $blueprint = Join-Path $root 'craft\blueprints\locations\craft-blueprints-nextcloud\nextcloud-client\nextcloud-client.py'
+          $blueprint = Join-Path $root 'etc\blueprints\locations\craft-blueprints-nextcloud\nextcloud-client\nextcloud-client.py'
           if (!(Test-Path -LiteralPath $blueprint)) {
               throw "Craft blueprint not found: $blueprint"
           }
