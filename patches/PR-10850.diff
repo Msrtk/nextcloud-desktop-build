@@ -1,0 +1,451 @@
+diff --git a/src/csync/csync.h b/src/csync/csync.h
+index e687032bdd7ea..214cbd938a020 100644
+--- a/src/csync/csync.h
++++ b/src/csync/csync.h
+@@ -212,6 +212,9 @@ struct OCSYNC_EXPORT csync_file_stat_s {
+   bool isE2eEncrypted BITFIELD(1);
+   bool is_metadata_missing BITFIELD(1); // Indicates the file has missing metadata, f.ex. the file is not a placeholder in case of vfs.
+   bool isPermissionsInvalid BITFIELD(1);
++  // A placeholder the virtual file system no longer marks as in sync, read from the directory
++  // listing so that no file needs opening to learn it.
++  bool is_placeholder_out_of_sync BITFIELD(1);
+ 
+   QByteArray path;
+   QByteArray rename_path;
+@@ -240,6 +243,7 @@ struct OCSYNC_EXPORT csync_file_stat_s {
+     , isE2eEncrypted(false)
+     , is_metadata_missing(false)
+     , isPermissionsInvalid(false)
++    , is_placeholder_out_of_sync(false)
+   { }
+ };
+ 
+diff --git a/src/libsync/discovery.cpp b/src/libsync/discovery.cpp
+index 3c12ed9ff4a59..9a99fbbedb999 100644
+--- a/src/libsync/discovery.cpp
++++ b/src/libsync/discovery.cpp
+@@ -2571,10 +2571,48 @@ void ProcessDirectoryJob::setFolderQuota(const FolderQuota &folderQuota)
+     }
+ }
+ 
++QHash<QString, RecordedFileState> ProcessDirectoryJob::recordedFileStates()
++{
++    // Where the server reports a change, any entry can turn out to be a sync candidate, and a
++    // candidate that is locked gets skipped silently, so every entry needs its lock state.
++    if (_queryServer != ParentNotChanged) {
++        return {};
++    }
++
++    QHash<QString, RecordedFileState> states;
++    const auto pathU8 = _currentFolder._original.toUtf8();
++    const auto collectState = [&](const SyncJournalFileRecord &storedRecord) {
++        // process() applies the pin state to each record before it compares, and with an
++        // online-only pin a hydrated file becomes one to dehydrate. The same view is needed here.
++        auto record = storedRecord;
++        setupDbPinStateActions(record);
++
++        // A dehydration or a virtual file has an action pending on it whatever its state on disk.
++        if (record._type != ItemTypeFile) {
++            return;
++        }
++
++        const auto name = pathU8.isEmpty() ? record._path : record._path.mid(pathU8.size() + 1);
++        states.insert(QString::fromUtf8(name), {record._modtime, record._fileSize, record._inode});
++    };
++
++    if (!_discoveryData->_statedb->listFilesInPath(pathU8, collectState)) {
++        // process() reads the same records and reports the failure. Until then, discovery
++        // carries on with the lock state of every entry, as it does without any record.
++        return {};
++    }
++
++    return states;
++}
++
+ void ProcessDirectoryJob::startAsyncLocalQuery()
+ {
+     QString localPath = _discoveryData->_localDir + _currentFolder._local;
+-    auto localJob = new DiscoverySingleLocalDirectoryJob(_discoveryData->_account, localPath, _discoveryData->_syncOptions._vfs.data(), _discoveryData->_fileSystemReliablePermissions);
++    auto localJob = new DiscoverySingleLocalDirectoryJob(_discoveryData->_account,
++                                                         localPath,
++                                                         _discoveryData->_syncOptions._vfs.data(),
++                                                         _discoveryData->_fileSystemReliablePermissions,
++                                                         recordedFileStates());
+ 
+     _discoveryData->_currentlyActiveJobs++;
+     _pendingAsyncJobs++;
+diff --git a/src/libsync/discovery.h b/src/libsync/discovery.h
+index 10a83e43da323..707c894b65cfe 100644
+--- a/src/libsync/discovery.h
++++ b/src/libsync/discovery.h
+@@ -235,6 +235,14 @@ class ProcessDirectoryJob : public QObject
+       */
+     void startAsyncLocalQuery();
+ 
++    /** State the previous sync recorded for the files of this directory
++      *
++      * Empty unless the server reports the directory unchanged. Only then is a file that is
++      * still in its recorded state certain to resolve to CSYNC_INSTRUCTION_NONE, which is what
++      * lets local discovery skip reading its lock state.
++      */
++    [[nodiscard]] QHash<QString, RecordedFileState> recordedFileStates();
++
+ 
+     /** Sets _pinState, the directory's pin state
+      *
+diff --git a/src/libsync/discoveryphase.cpp b/src/libsync/discoveryphase.cpp
+index afba267e033cf..f5606247dc78c 100644
+--- a/src/libsync/discoveryphase.cpp
++++ b/src/libsync/discoveryphase.cpp
+@@ -334,6 +334,7 @@ DiscoverySingleLocalDirectoryJob::DiscoverySingleLocalDirectoryJob(const Account
+                                                                    const QString &localPath,
+                                                                    OCC::Vfs *vfs,
+                                                                    bool fileSystemReliablePermissions,
++                                                                   QHash<QString, RecordedFileState> recordedFileStates,
+                                                                    QObject *parent)
+     : QObject{parent}
+     , QRunnable{}
+@@ -341,10 +342,32 @@ DiscoverySingleLocalDirectoryJob::DiscoverySingleLocalDirectoryJob(const Account
+     , _account{account}
+     , _vfs{vfs}
+     , _fileSystemReliablePermissions{fileSystemReliablePermissions}
++    , _recordedFileStates{std::move(recordedFileStates)}
+ {
+     qRegisterMetaType<QVector<OCC::LocalInfo> >("QVector<OCC::LocalInfo>");
+ }
+ 
++bool DiscoverySingleLocalDirectoryJob::matchesRecordedState(const LocalInfo &entry) const
++{
++    const auto recorded = _recordedFileStates.constFind(entry.name);
++    if (recorded == _recordedFileStates.constEnd()) {
++        return false;
++    }
++
++    // A record only counts for a plain file. The virtual file system can report the same file as
++    // one to dehydrate, for example after "Free up space", and that is an action on the file.
++    // Absent or unusable metadata, or a placeholder no longer in sync, makes the entry a candidate
++    // for a metadata update, so each counts as a difference even where size and modification
++    // time match.
++    return entry.type == ItemTypeFile
++        && recorded->modtime == entry.modtime
++        && recorded->size == entry.size
++        && recorded->inode == entry.inode
++        && !entry.isMetadataMissing
++        && !entry.isPermissionsInvalid
++        && !entry.isPlaceholderOutOfSync;
++}
++
+ // Use as QRunnable
+ void DiscoverySingleLocalDirectoryJob::run() {
+     QString localPath = _localPath;
+@@ -409,10 +432,13 @@ void DiscoverySingleLocalDirectoryJob::run() {
+         i.isVirtualFile = dirent->type == ItemTypeVirtualFile || dirent->type == ItemTypeVirtualFileDownload;
+         i.isMetadataMissing = dirent->is_metadata_missing;
+         i.isPermissionsInvalid = dirent->isPermissionsInvalid;
++        i.isPlaceholderOutOfSync = dirent->is_placeholder_out_of_sync;
+         i.type = dirent->type;
+ 
+-        // Access lock state on the worker thread so a blocking open cannot freeze the GUI #10464
+-        if (!i.isSymLink && !i.isVirtualFile && !i.isDirectory && i.type != ItemTypeSkipError) {
++        // Access lock state on the worker thread so a blocking open cannot freeze the GUI #10464.
++        // Reading it opens the file, so an entry still in its recorded state is left alone: it
++        // resolves to no action, which its lock state cannot change #10580
++        if (!i.isSymLink && !i.isVirtualFile && !i.isDirectory && i.type != ItemTypeSkipError && !matchesRecordedState(i)) {
+             const QString absoluteLocalPath = localPath + QLatin1Char('/') + i.name;
+             i.isLocked = FileSystem::isFileLocked(absoluteLocalPath, FileSystem::LockMode::SharedRead);
+             qCDebug(lcDiscovery) << "File" << absoluteLocalPath << "isLocked" << i.isLocked;
+diff --git a/src/libsync/discoveryphase.h b/src/libsync/discoveryphase.h
+index c434cb4e04aff..423d07538d028 100644
+--- a/src/libsync/discoveryphase.h
++++ b/src/libsync/discoveryphase.h
+@@ -64,10 +64,23 @@ struct LocalInfo
+     bool isSymLink = false;
+     bool isMetadataMissing = false;
+     bool isPermissionsInvalid = false;
++    bool isPlaceholderOutOfSync = false;
+     bool isLocked = false;
+     [[nodiscard]] bool isValid() const { return !name.isNull(); }
+ };
+ 
++/**
++ * @brief State a file was in at the end of the previous sync
++ *
++ * @ingroup libsync
++ */
++struct RecordedFileState
++{
++    qint64 modtime = 0;
++    qint64 size = 0;
++    quint64 inode = 0;
++};
++
+ /**
+  * @brief Run list on a local directory and process the results for Discovery
+  *
+@@ -81,6 +94,7 @@ class OWNCLOUDSYNC_EXPORT DiscoverySingleLocalDirectoryJob : public QObject, pub
+                                               const QString &localPath,
+                                               OCC::Vfs *vfs,
+                                               bool fileSystemReliablePermissions,
++                                              QHash<QString, RecordedFileState> recordedFileStates = {},
+                                               QObject *parent = nullptr);
+ 
+     void run() override;
+@@ -93,10 +107,21 @@ class OWNCLOUDSYNC_EXPORT DiscoverySingleLocalDirectoryJob : public QObject, pub
+     void childIgnored(bool b);
+ private Q_SLOTS:
+ private:
++    /** Whether an entry is in exactly the state the previous sync recorded for it */
++    [[nodiscard]] bool matchesRecordedState(const LocalInfo &entry) const;
++
+     QString _localPath;
+     AccountPtr _account;
+     OCC::Vfs* _vfs;
+     bool _fileSystemReliablePermissions = false;
++
++    /** State the previous sync recorded for the files of this directory
++     *
++     * Filled only for a directory where an entry still in its recorded state cannot become
++     * a sync candidate, and left empty otherwise. Reading lock state costs one file open per
++     * file, so such an entry is left alone.
++     */
++    QHash<QString, RecordedFileState> _recordedFileStates;
+ public:
+ };
+ 
+diff --git a/src/libsync/vfs/cfapi/vfs_cfapi.cpp b/src/libsync/vfs/cfapi/vfs_cfapi.cpp
+index 87b1fd3221c70..f1da5a4f83fcf 100644
+--- a/src/libsync/vfs/cfapi/vfs_cfapi.cpp
++++ b/src/libsync/vfs/cfapi/vfs_cfapi.cpp
+@@ -296,6 +296,12 @@ bool VfsCfApi::statTypeVirtualFile(csync_file_stat_t *stat, void *statData)
+     const auto isExcludeFile = !isDirectory && FileSystem::isExcludeFile(stat->path);
+ 
+     stat->is_metadata_missing = !hasCloudTag;
++    if (hasCloudTag) {
++        // Discovery turns an unchanged file into a metadata update when its placeholder is not in
++        // sync. The attribute tag holds that state, so reading it here costs no open.
++        const auto placeholderState = CfGetPlaceholderStateFromAttributeTag(ffd->dwFileAttributes, ffd->dwReserved0);
++        stat->is_placeholder_out_of_sync = (placeholderState & CF_PLACEHOLDER_STATE_PLACEHOLDER) && !(placeholderState & CF_PLACEHOLDER_STATE_IN_SYNC);
++    }
+ 
+     // It's a dir with a reparse point due to the placeholder info (hence the cloud tag)
+     // if we don't remove the reparse point flag the discovery will end up thinking
+diff --git a/test/testlockedfiles.cpp b/test/testlockedfiles.cpp
+index 357c13576a311..49658c8a408bc 100644
+--- a/test/testlockedfiles.cpp
++++ b/test/testlockedfiles.cpp
+@@ -339,6 +339,54 @@ private Q_SLOTS:
+         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+     }
+ 
++    // #10580: reading lock state opens the file, so discovery reads it only where it can change
++    // the outcome. A file still in the state the journal recorded, in a directory the server
++    // reports unchanged, resolves to no action: an application holding it open leaves the sync
++    // untouched.
++    void testDiscoverySkipsLockStateOfUnchangedFiles()
++    {
++        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
++        QVERIFY(fakeFolder.syncOnce());
++
++        QStringList seenLockedFiles;
++        connect(&fakeFolder.syncEngine(), &SyncEngine::seenLockedFile, &fakeFolder.syncEngine(),
++                [&](const QString &file) { seenLockedFiles.append(file); });
++
++        const auto handle = makeHandle(fakeFolder.localPath() + QStringLiteral("A/a1"), 0);
++        QVERIFY(handle != INVALID_HANDLE_VALUE);
++
++        ItemCompletedSpy completeSpy(fakeFolder);
++        const auto syncResult = fakeFolder.syncOnce();
++        CloseHandle(handle);
++
++        QVERIFY(syncResult);
++        QVERIFY(seenLockedFiles.isEmpty());
++        QVERIFY(completeSpy.findItem(QStringLiteral("A/a1"))->_file.isEmpty());
++        QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
++    }
++
++    // The boundary of the above: a change anywhere in the directory makes every entry in it a
++    // possible sync candidate again, so the lock state of an unchanged file is read and honoured.
++    void testDiscoveryReadsLockStateWhenServerReportsChanges()
++    {
++        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
++        QVERIFY(fakeFolder.syncOnce());
++
++        QStringList seenLockedFiles;
++        connect(&fakeFolder.syncEngine(), &SyncEngine::seenLockedFile, &fakeFolder.syncEngine(),
++                [&](const QString &file) { seenLockedFiles.append(file); });
++
++        fakeFolder.remoteModifier().appendByte(QStringLiteral("A/a2"));
++        const auto handle = makeHandle(fakeFolder.localPath() + QStringLiteral("A/a1"), 0);
++        QVERIFY(handle != INVALID_HANDLE_VALUE);
++
++        const auto syncResult = fakeFolder.syncOnce();
++        CloseHandle(handle);
++
++        QVERIFY(syncResult);
++        QCOMPARE(seenLockedFiles, QStringList{fakeFolder.localPath() + QStringLiteral("A/a1")});
++    }
++
+     void testPartialRecursiveRemoteRemovalNormalisesJournalPaths()
+     {
+         FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
+diff --git a/test/testsynccfapi.cpp b/test/testsynccfapi.cpp
+index ea5fcd6fcc32f..e5c7c3e0d7cc9 100644
+--- a/test/testsynccfapi.cpp
++++ b/test/testsynccfapi.cpp
+@@ -89,6 +89,18 @@ CF_PLACEHOLDER_STATE placeholderState(const QString &path)
+     return CfGetPlaceholderStateFromAttributeTag(findData.dwFileAttributes, findData.dwReserved0);
+ }
+ 
++// Opens a file the way an application does that denies others any access while it has it open.
++HANDLE lockWithoutSharing(const QString &path)
++{
++    return CreateFileW(reinterpret_cast<const wchar_t *>(QDir::toNativeSeparators(path).utf16()),
++                       GENERIC_READ | GENERIC_WRITE,
++                       0,
++                       nullptr,
++                       OPEN_EXISTING,
++                       FILE_ATTRIBUTE_NORMAL,
++                       nullptr);
++}
++
+ void triggerDownload(FakeFolder &folder, const QByteArray &path)
+ {
+     auto &journal = folder.syncJournal();
+@@ -837,6 +849,81 @@ private Q_SLOTS:
+     }
+ 
+     // Dehydration via sync works
++    // A hydrated file the user frees up space for is listed as one to dehydrate while its record
++    // still says it is a plain file. Dehydrating a file another application holds open fails, so
++    // its lock state has to be read even though the server reports its directory unchanged.
++    void testDiscoveryReadsLockStateOfFileToDehydrate()
++    {
++        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
++        // Empty files would not dehydrate.
++        fakeFolder.remoteModifier().remove("A/a1");
++        fakeFolder.remoteModifier().insert("A/a1", 1024 * 1024);
++        setupVfs(fakeFolder);
++        QVERIFY(fakeFolder.syncOnce());
++        CFVERIFY_NONVIRTUAL(fakeFolder, "A/a1");
++
++        QStringList seenLockedFiles;
++        connect(&fakeFolder.syncEngine(), &SyncEngine::seenLockedFile, &fakeFolder.syncEngine(), [&](const QString &file) {
++            seenLockedFiles.append(file);
++        });
++
++        ::setPinState(fakeFolder.localPath() + "A/a1", PinState::OnlineOnly, cfapi::Recurse);
++        const auto handle = lockWithoutSharing(fakeFolder.localPath() + "A/a1");
++        QVERIFY(handle != INVALID_HANDLE_VALUE);
++
++        ItemCompletedSpy completeSpy(fakeFolder);
++        fakeFolder.syncOnce();
++        CloseHandle(handle);
++
++        QVERIFY(seenLockedFiles.contains(fakeFolder.localPath() + "A/a1"));
++        QVERIFY(completeSpy.findItem("A/a1")->_instruction != CSYNC_INSTRUCTION_SYNC);
++        QVERIFY(!cfapi::isSparseFile(fakeFolder.localPath() + "A/a1"));
++    }
++
++    // Discovery turns an unchanged file whose placeholder is not in sync into a metadata update,
++    // which has to open the file, so the lock state of such a file is read too.
++    void testDiscoveryReadsLockStateOfPlaceholderOutOfSync()
++    {
++        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
++        setupVfs(fakeFolder);
++        QVERIFY(fakeFolder.syncOnce());
++        CFVERIFY_NONVIRTUAL(fakeFolder, "A/a1");
++
++        const auto path = fakeFolder.localPath() + "A/a1";
++        QVERIFY(placeholderState(path) & CF_PLACEHOLDER_STATE_IN_SYNC);
++        {
++            const auto writable = CreateFileW(reinterpret_cast<const wchar_t *>(QDir::toNativeSeparators(path).utf16()),
++                                              GENERIC_READ | GENERIC_WRITE,
++                                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
++                                              nullptr,
++                                              OPEN_EXISTING,
++                                              FILE_ATTRIBUTE_NORMAL,
++                                              nullptr);
++            QVERIFY(writable != INVALID_HANDLE_VALUE);
++            const auto result = CfSetInSyncState(writable, CF_IN_SYNC_STATE_NOT_IN_SYNC, CF_SET_IN_SYNC_FLAG_NONE, nullptr);
++            CloseHandle(writable);
++            QCOMPARE(result, S_OK);
++        }
++        // The listing reads the state from the attribute tag, so the tag has to show the change.
++        QVERIFY(placeholderState(path) & CF_PLACEHOLDER_STATE_PLACEHOLDER);
++        QVERIFY(!(placeholderState(path) & CF_PLACEHOLDER_STATE_IN_SYNC));
++
++        QStringList seenLockedFiles;
++        connect(&fakeFolder.syncEngine(), &SyncEngine::seenLockedFile, &fakeFolder.syncEngine(), [&](const QString &file) {
++            seenLockedFiles.append(file);
++        });
++
++        const auto handle = lockWithoutSharing(path);
++        QVERIFY(handle != INVALID_HANDLE_VALUE);
++
++        ItemCompletedSpy completeSpy(fakeFolder);
++        fakeFolder.syncOnce();
++        CloseHandle(handle);
++
++        QVERIFY(seenLockedFiles.contains(path));
++        QVERIFY(completeSpy.findItem("A/a1")->_instruction != CSYNC_INSTRUCTION_UPDATE_VFS_METADATA);
++    }
++
+     void testSyncDehydration()
+     {
+         FakeFolder fakeFolder{ FileInfo::A12_B12_C12_S12() };
+diff --git a/test/testsyncvirtualfiles.cpp b/test/testsyncvirtualfiles.cpp
+index 5271a51052a49..d8d42a20534af 100644
+--- a/test/testsyncvirtualfiles.cpp
++++ b/test/testsyncvirtualfiles.cpp
+@@ -16,6 +16,8 @@
+ 
+ #ifndef Q_OS_WIN
+ #include <unistd.h>
++#else
++#include <windows.h>
+ #endif
+ 
+ using namespace OCC;
+@@ -1244,6 +1246,42 @@ private Q_SLOTS:
+         QCOMPARE(fakeFolder.currentLocalState(), fakeFolder.currentRemoteState());
+     }
+ 
++#ifdef Q_OS_WIN
++    // With an online-only pin in the journal a hydrated file is one to dehydrate, while its record
++    // still says it is a plain file. Dehydrating a file another application holds open fails, so
++    // its lock state has to be read even though the server reports its directory unchanged.
++    void testDiscoveryReadsLockStateOfFileToDehydrate()
++    {
++        FakeFolder fakeFolder{FileInfo::A12_B12_C12_S12()};
++        setupVfs(fakeFolder);
++        QVERIFY(fakeFolder.syncOnce());
++        QVERIFY(QFileInfo::exists(fakeFolder.localPath() + "A/a1"));
++
++        QStringList seenLockedFiles;
++        connect(&fakeFolder.syncEngine(), &SyncEngine::seenLockedFile, &fakeFolder.syncEngine(), [&](const QString &file) {
++            seenLockedFiles.append(file);
++        });
++
++        fakeFolder.syncJournal().internalPinStates().setForPath("A", PinState::OnlineOnly);
++        const auto handle = CreateFileW(reinterpret_cast<const wchar_t *>(QDir::toNativeSeparators(fakeFolder.localPath() + "A/a1").utf16()),
++                                        GENERIC_READ | GENERIC_WRITE,
++                                        0,
++                                        nullptr,
++                                        OPEN_EXISTING,
++                                        FILE_ATTRIBUTE_NORMAL,
++                                        nullptr);
++        QVERIFY(handle != INVALID_HANDLE_VALUE);
++
++        ItemCompletedSpy completeSpy(fakeFolder);
++        fakeFolder.syncOnce();
++        CloseHandle(handle);
++
++        QVERIFY(seenLockedFiles.contains(fakeFolder.localPath() + "A/a1"));
++        QVERIFY(completeSpy.findItem("A/a1")->_instruction != CSYNC_INSTRUCTION_SYNC);
++        QVERIFY(QFileInfo::exists(fakeFolder.localPath() + "A/a1"));
++    }
++#endif
++
+     void testNewVirtuals()
+     {
+         FakeFolder fakeFolder{ FileInfo() };

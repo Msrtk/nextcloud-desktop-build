@@ -1,0 +1,10 @@
+upstream/
+CraftMaster/
+craft-clone/
+windows-msvc2022_64-cl/
+build-info.txt
+test-results.xml
+*.exe
+*.dll
+*.msi
+*.zip
