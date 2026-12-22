@@ -1,1 +1,1 @@
-*.diff -text
+patches/*.diff text eol=lf -whitespace

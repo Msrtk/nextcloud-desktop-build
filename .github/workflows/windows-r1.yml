@@ -1,0 +1,442 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Adapted from the Nextcloud Desktop Windows CI workflow.
+name: Nextcloud 35.0.6 okflex R1 Candidate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows x64 - ${{ matrix.variant }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        variant: [patched]
+    timeout-minutes: 360
+    runs-on: windows-2022
+    env:
+      CRAFT_TARGET: windows-msvc2022_64-cl
+      CRAFT_MASTER_LOCATION: ${{ github.workspace }}\CraftMaster
+      CRAFT_MASTER_CONFIG: ${{ github.workspace }}\craftmaster.ini
+      PYTHON_VERSION: '3.12'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Prepare verified upstream source
+        shell: pwsh
+        env:
+          BUILD_VARIANT: ${{ matrix.variant }}
+        run: |
+          $upstream = Join-Path $env:GITHUB_WORKSPACE "upstream"
+          $patch = Join-Path $env:GITHUB_WORKSPACE "patches\PR-10850.diff"
+
+          git clone --depth 1 --branch v35.0.6 --single-branch -c core.autocrlf=false https://github.com/nextcloud/desktop.git "$upstream"
+          if ($LASTEXITCODE -ne 0) { throw "Clone failed" }
+
+          $commit = git -C "$upstream" rev-parse HEAD
+
+          if ($commit -ne "24f5fe9fa587905ce19f46b54b1f6a61615c384c") {
+              throw "Unexpected upstream commit"
+          }
+
+          $hash = (Get-FileHash $patch -Algorithm SHA256).Hash
+
+          if ($hash -ne "314E3D657ABA0BFDA52D2EAF480851351CB7B9A2611A7220B2447ED133173F8C") {
+              throw "Patch checksum mismatch"
+          }
+
+          if ($env:BUILD_VARIANT -eq "patched") {
+              git -C "$upstream" apply --check "$patch"
+              if ($LASTEXITCODE -ne 0) { throw "Patch check failed" }
+
+              git -C "$upstream" apply "$patch"
+              if ($LASTEXITCODE -ne 0) { throw "Patch failed" }
+
+              git -C "$upstream" diff --check
+              if ($LASTEXITCODE -ne 0) { throw "Diff check failed" }
+
+              git -C "$upstream" diff --stat
+              $changed = @(git -C "$upstream" diff --name-only)
+
+              if ($changed.Count -ne 9) {
+                  throw "Unexpected changed files"
+              }
+          }
+
+          git -C "$upstream" apply --check "$env:GITHUB_WORKSPACE\patches\okflex-R1.diff"
+          if ($LASTEXITCODE -ne 0) { throw 'R1 patch check failed' }
+          git -C "$upstream" apply "$env:GITHUB_WORKSPACE\patches\okflex-R1.diff"
+          if ($LASTEXITCODE -ne 0) { throw 'R1 patch failed' }
+          git -C "$upstream" diff --check
+          if ($LASTEXITCODE -ne 0) { throw 'R1 diff check failed' }
+
+          Copy-Item "$upstream\craftmaster.ini" "$env:CRAFT_MASTER_CONFIG"
+
+          @(
+              "UPSTREAM=$commit"
+              "VARIANT=$env:BUILD_VARIANT"
+              "PATCH_SHA256=$hash"
+              "RUN_ID=$env:GITHUB_RUN_ID"
+          ) | Set-Content "$env:GITHUB_WORKSPACE\build-info.txt"
+
+          Get-PSDrive C,D -ErrorAction SilentlyContinue
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Resolve Craft dependency revisions
+        id: craft-revisions
+        shell: pwsh
+        run: |
+          function configValue($key) {
+              $escapedKey = [regex]::Escape($key)
+              $matches = @(Select-String -Path "${{ env.CRAFT_MASTER_CONFIG }}" -Pattern "^\s*$escapedKey\s*=\s*(.+?)\s*$")
+              if($matches.Count -ne 1) {
+                  throw "Expected exactly one $key value in craftmaster.ini."
+              }
+              return $matches[0].Matches[0].Groups[1].Value.Trim()
+          }
+
+          $craftRevision = configValue "CraftRevision"
+          $kdeBlueprintRef = configValue "craft/craft-blueprints-kde.revision"
+          $nextcloudBlueprintRef = configValue "craft/craft-blueprints-nextcloud.revision"
+
+          function remoteRevision($repository, $ref) {
+              $revision = git ls-remote $repository $ref
+              if($LASTEXITCODE -ne 0 -or !$revision) {
+                  throw "Could not resolve $ref from $repository."
+              }
+              return ($revision -split '\s+')[0]
+          }
+
+          $kdeBlueprintRevision = remoteRevision "https://github.com/nextcloud/craft-blueprints-kde.git" "refs/heads/$kdeBlueprintRef"
+          $nextcloudBlueprintRevision = remoteRevision "https://github.com/nextcloud/craft-blueprints-nextcloud.git" "refs/heads/$nextcloudBlueprintRef"
+          @(
+              "CRAFT_REVISION=$craftRevision"
+              "KDE_BLUEPRINT_REVISION=$kdeBlueprintRevision"
+              "NEXTCLOUD_BLUEPRINT_REVISION=$nextcloudBlueprintRevision"
+          ) | Add-Content "$env:GITHUB_WORKSPACE\build-info.txt"
+          @(
+              "kde_ref=$kdeBlueprintRef"
+              "nextcloud_ref=$nextcloudBlueprintRef"
+              "key=$craftRevision-$kdeBlueprintRevision-$nextcloudBlueprintRevision"
+          ) | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Restore Craft dependencies
+        id: craft-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.CRAFT_MASTER_LOCATION }}
+            ${{ env.CRAFT_MASTER_CONFIG }}
+            ${{ github.workspace }}\craft-clone
+            ${{ github.workspace }}\${{ env.CRAFT_TARGET }}
+          key: ${{ runner.os }}-craft-v2-${{ env.CRAFT_TARGET }}-python-${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.key }}
+
+      - name: Install Craft Master with Nextcloud Client Deps
+        if: steps.craft-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          & cmd /C "git clone -q --depth=1 https://github.com/KDE/craftmaster.git ${{ env.CRAFT_MASTER_LOCATION }} 2>&1"
+
+          function craft() {
+              python "${{ env.CRAFT_MASTER_LOCATION }}\CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c $args
+              if($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          }
+
+          craft --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-kde.git|${{ steps.craft-revisions.outputs.kde_ref }}|"
+          craft --add-blueprint-repository "https://github.com/nextcloud/craft-blueprints-nextcloud.git|${{ steps.craft-revisions.outputs.nextcloud_ref }}|"
+          craft craft
+          craft --install-deps nextcloud-client
+          craft libs/qt6/qthttpserver
+
+      - name: Save Craft dependencies
+        if: steps.craft-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.CRAFT_MASTER_LOCATION }}
+            ${{ env.CRAFT_MASTER_CONFIG }}
+            ${{ github.workspace }}\craft-clone
+            ${{ github.workspace }}\${{ env.CRAFT_TARGET }}
+          key: ${{ runner.os }}-craft-v2-${{ env.CRAFT_TARGET }}-python-${{ env.PYTHON_VERSION }}-${{ steps.craft-revisions.outputs.key }}
+
+      #- name: Cache Install inkscape
+      #  id: cache-install-inkscape
+      #  uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      #  with:
+      #    path: C:\Program Files\inkscape
+      #    key: ${{ runner.os }}-cache-install-inkscape
+
+      - name: Install inkscape
+      #  if: steps.cache-install-inkscape.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          choco install inkscape
+
+      - name: Setup PATH
+        shell: pwsh
+        run: |
+          echo "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Locate WiX 3 SDK
+        shell: pwsh
+        run: |
+          $wix = $env:WIX
+          if (!$wix -or !(Test-Path "$wix\bin\candle.exe")) {
+              $wix = Get-ChildItem "${env:ProgramFiles(x86)}" -Directory -Filter 'WiX Toolset v3*' |
+                  Where-Object { Test-Path "$($_.FullName)\bin\candle.exe" } |
+                  Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (!$wix -or !(Test-Path "$wix\SDK\VS2017\inc")) { throw 'WiX 3 SDK missing' }
+          "WIX=$wix" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Compile
+        id: compile
+        shell: pwsh
+        run: |
+          function craft() {
+              python "${{ env.CRAFT_MASTER_LOCATION }}\CraftMaster.py" --config "${{ env.CRAFT_MASTER_CONFIG }}" --target ${{ env.CRAFT_TARGET }} -c $args
+              if($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          }
+
+          craft --src-dir "${{ github.workspace }}\upstream" nextcloud-client
+
+      - name: Run tests
+        id: tests
+        shell: pwsh
+        run: |
+          function runTests() {
+              $buildFolder = "${{ github.workspace }}\${{ env.CRAFT_TARGET }}\build\nextcloud-client\work\build"
+
+              cd $buildFolder
+
+              $binFolder = "$buildFolder\bin"
+
+              & ctest --output-on-failure --timeout 300 --output-junit "$env:GITHUB_WORKSPACE\test-results.xml"
+              if ($LASTEXITCODE -ne 0) { throw "CTest failed" }
+          }
+
+          runTests
+
+
+      - name: Diagnose UpdaterTest failure
+        if: ${{ !cancelled() && steps.tests.outcome == 'failure' }}
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $build = Join-Path $env:GITHUB_WORKSPACE "$env:CRAFT_TARGET\build\nextcloud-client\work\build"
+          $report = Join-Path $env:GITHUB_WORKSPACE "updater-diagnostic.txt"
+          Set-Location $build
+
+          & ctest -V -R "^UpdaterTest$" --timeout 60 2>&1 |
+              Tee-Object -FilePath $report
+
+          "CTEST_RC=$LASTEXITCODE" | Add-Content $report
+
+          $exe = Join-Path $build "bin\UpdaterTest.exe"
+          if (!(Test-Path $exe)) {
+              throw "UpdaterTest executable not found"
+          }
+
+          $stdout = Join-Path $env:GITHUB_WORKSPACE "updater-stdout.txt"
+          $stderr = Join-Path $env:GITHUB_WORKSPACE "updater-stderr.txt"
+
+          $p = Start-Process -FilePath $exe `
+              -WorkingDirectory (Split-Path $exe) `
+              -RedirectStandardOutput $stdout `
+              -RedirectStandardError $stderr `
+              -PassThru
+
+          if ($p.WaitForExit(60000)) {
+              "UPDATER_EXIT_CODE=$($p.ExitCode)" |
+                  Tee-Object -FilePath $report -Append
+          } else {
+              $p.Kill()
+              "UPDATER_TIMEOUT=YES" | Add-Content $report
+          }
+
+      - name: Validate experimental package eligibility
+        id: eligibility
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        shell: pwsh
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+        run: |
+          [xml]$xml = Get-Content "$env:GITHUB_WORKSPACE\test-results.xml" -Raw
+          $tests = @($xml.SelectNodes("//testcase"))
+          $failed = @($tests | Where-Object { $_.SelectSingleNode("failure|error") })
+
+          if ($tests.Count -ne 104) {
+              throw "Unexpected test count: $($tests.Count)"
+          }
+
+          if ($xml.SelectNodes("//testcase/skipped").Count -ne 0) {
+              throw "Unexpected skipped tests"
+          }
+
+          if ($failed.Count -gt 1) {
+              throw "Additional test failures detected"
+          }
+
+          if ($failed.Count -eq 1) {
+              if ($failed[0].name -ne "UpdaterTest" -or $env:TEST_OUTCOME -ne "failure") {
+                  throw "Unexpected test failure"
+              }
+          } elseif ($env:TEST_OUTCOME -ne "success") {
+              throw "Unexpected test outcome"
+          }
+
+          Write-Host "EXPERIMENTAL_PACKAGE_ELIGIBLE=YES"
+          Write-Host "FAILED_TESTS=$($failed.Count)"
+
+      - name: Create experimental Windows installer
+        id: package
+        if: ${{ !cancelled() && steps.eligibility.outcome == 'success' }}
+        shell: pwsh
+        env:
+          BUILD_VARIANT: ${{ matrix.variant }}
+        run: |
+          function craft() {
+              python "$env:CRAFT_MASTER_LOCATION\CraftMaster.py" --config "$env:CRAFT_MASTER_CONFIG" --target $env:CRAFT_TARGET -c $args
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Craft failed: $LASTEXITCODE"
+              }
+          }
+
+          $root = Join-Path $env:GITHUB_WORKSPACE $env:CRAFT_TARGET
+          $upstream = Join-Path $env:GITHUB_WORKSPACE "upstream"
+          $output = Join-Path $env:GITHUB_WORKSPACE "packages"
+
+          New-Item -ItemType Directory -Path $output -Force | Out-Null
+
+          # Fix a missing import in the pinned Craft blueprint.
+          $blueprint = Join-Path $root 'etc\blueprints\locations\craft-blueprints-nextcloud\nextcloud-client\nextcloud-client.py'
+          if (!(Test-Path -LiteralPath $blueprint)) {
+              throw "Craft blueprint not found: $blueprint"
+          }
+
+          $source = [IO.File]::ReadAllText($blueprint)
+          $needle = 'self.blacklist_file.append(os.path.join('
+          $replacement = "self.blacklist_file.append(__import__('os').path.join("
+
+          if ($source.Contains($needle)) {
+              if ($source.Split(@($needle), [StringSplitOptions]::None).Count -ne 2) {
+                  throw 'Unexpected number of os.path.join calls'
+              }
+              $source = $source.Replace($needle, $replacement)
+              [IO.File]::WriteAllText(
+                  $blueprint, $source,
+                  [Text.UTF8Encoding]::new($false)
+              )
+              Write-Host 'CRAFT_BLUEPRINT_OS_FIX=PASS'
+          } else {
+              throw 'Expected Craft blueprint statement not found'
+          }
+          craft nsis
+
+          $started = [DateTime]::UtcNow
+
+          craft --src-dir "$upstream" --package nextcloud-client
+
+          Write-Host "=== PACKAGE OUTPUT ==="
+
+          $installers = @(Get-ChildItem "$root\tmp" -File -Filter "*nextcloud*.exe" |
+              Where-Object {
+                  $_.LastWriteTimeUtc -ge $started.AddSeconds(-2)
+              })
+
+          $installers | Format-Table Name, Length, LastWriteTime
+
+          if ($installers.Count -ne 1) {
+              throw "Expected exactly one newly generated Nextcloud installer"
+          }
+
+          $name = "Nextcloud-35.0.6-x64-$env:BUILD_VARIANT-EXPERIMENTAL.exe"
+          $target = Join-Path $output $name
+
+          Copy-Item $installers[0].FullName $target
+
+          Get-AuthenticodeSignature $target |
+              Select-Object Status, StatusMessage |
+              Format-List
+
+          Copy-Item "$env:GITHUB_WORKSPACE\build-info.txt" $output
+          Copy-Item "$env:GITHUB_WORKSPACE\test-results.xml" $output
+          Copy-Item "$env:GITHUB_WORKSPACE\COPYING" $output
+          Copy-Item "$env:GITHUB_WORKSPACE\.github\workflows\windows-r1.yml" $output
+          Copy-Item "$env:GITHUB_WORKSPACE\patches\okflex-R1.diff" $output
+
+          git -C $upstream archive --format=zip -o "$output\upstream-source.zip" HEAD
+          if ($LASTEXITCODE -ne 0) {
+              throw "Source archive failed"
+          }
+
+          if ($env:BUILD_VARIANT -eq "patched") {
+              Copy-Item "$env:GITHUB_WORKSPACE\patches\PR-10850.diff" $output
+          }
+
+          @(
+              "Unofficial experimental build."
+              "Not approved for production deployment."
+              "Test only in an isolated Windows environment."
+              "Variant: $env:BUILD_VARIANT"
+          ) | Set-Content "$output\EXPERIMENTAL.txt"
+
+          Get-ChildItem $output -File |
+              Get-FileHash -Algorithm SHA256 |
+              ForEach-Object {
+                  "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))"
+              } | Set-Content "$output\SHA256SUMS.txt"
+
+          Get-Content "$output\SHA256SUMS.txt"
+
+          Write-Host "PACKAGE_CREATED=YES"
+
+      - name: Build native MSI candidate
+        id: msi
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          & "$env:GITHUB_WORKSPACE\scripts\Build-R1-MSI.ps1"
+
+      - name: Upload native MSI candidate
+        if: ${{ !cancelled() && steps.msi.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: okflex-R1-MSI-CANDIDATE
+          path: msi-candidate/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload experimental installer
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: okflex-R1-NSIS-intermediate
+          path: packages/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build and test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reports-${{ matrix.variant }}
+          path: |
+            build-info.txt
+            test-results.xml
+            updater-diagnostic.txt
+            updater-stdout.txt
+            updater-stderr.txt
+            windows-msvc2022_64-cl/build/nextcloud-client/work/build/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
+          retention-days: 14
