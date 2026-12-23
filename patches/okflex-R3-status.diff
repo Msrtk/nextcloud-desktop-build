@@ -1,0 +1,175 @@
+diff --git a/src/gui/folderstatusmodel.cpp b/src/gui/folderstatusmodel.cpp
+index fb82fe4..beeb264 100644
+--- a/src/gui/folderstatusmodel.cpp
++++ b/src/gui/folderstatusmodel.cpp
+@@ -1022,6 +1022,7 @@ void FolderStatusModel::slotSetProgress(const ProgressInfo &progress)
+ 
+     // Status is Starting, Propagation or Done
+     if (!progress._lastCompletedItem.isEmpty()
++        && !progress._lastCompletedItem.isExpectedOfficeExclusion()
+         && Progress::isWarningKind(progress._lastCompletedItem._status)) {
+         subFolderProgress->_warningCount++;
+     }
+diff --git a/src/gui/tray/usermodel.cpp b/src/gui/tray/usermodel.cpp
+index fd08098..78df66e 100644
+--- a/src/gui/tray/usermodel.cpp
++++ b/src/gui/tray/usermodel.cpp
+@@ -1357,6 +1357,11 @@ bool User::isUnsolvableConflict(const SyncFileItemPtr &item) const
+ 
+ void User::processCompletedSyncItem(const Folder *folder, const SyncFileItemPtr &item)
+ {
++    if (item->isExpectedOfficeExclusion()) {
++        qCDebug(lcActivity) << "Skipping expected local Office temporary exclusion:" << item->_file;
++        return;
++    }
++
+     if (item->_direction == SyncFileItem::Down && item->_instruction == CSYNC_INSTRUCTION_SYNC) {
+         qCDebug(lcActivity) << "Skipping activities about changes coming from server.";
+         return;
+diff --git a/src/libsync/discovery.cpp b/src/libsync/discovery.cpp
+index e769599..5c361d7 100644
+--- a/src/libsync/discovery.cpp
++++ b/src/libsync/discovery.cpp
+@@ -416,9 +416,19 @@ bool ProcessDirectoryJob::handleExcluded(const QString &path, const Entries &ent
+         case CSYNC_FILE_LOCKED_SILENTLY_EXCLUDED:
+             item->_errorString = tr("File is locked by another application.");
+             break;
+-        case CSYNC_FILE_EXCLUDE_LIST:
++        case CSYNC_FILE_EXCLUDE_LIST: {
+             item->_errorString = tr("File is listed on the ignore list.");
++            const auto name = QFileInfo(item->_file).fileName();
++            const auto suffix = QFileInfo(name).suffix().toLower();
++            item->_isExpectedOfficeExclusion = isLocal && !isDirectory
++                && !entries.serverEntry.isValid() && !entries.dbEntry.isValid()
++                && ((name.startsWith(QStringLiteral("~$"))
++                        && (suffix == QStringLiteral("doc") || suffix == QStringLiteral("docx")
++                            || suffix == QStringLiteral("xls") || suffix == QStringLiteral("xlsx")))
++                    || (name.startsWith(QStringLiteral("~WRL"), Qt::CaseInsensitive)
++                        && suffix == QStringLiteral("tmp")));
+             break;
++        }
+         case CSYNC_FILE_EXCLUDE_INVALID_CHAR:
+             if (item->_file.endsWith('.')) {
+                 item->_errorString = tr("File names ending with a period are not supported on this file system.");
+diff --git a/src/libsync/syncfileitem.h b/src/libsync/syncfileitem.h
+index cb9dc94..df0317a 100644
+--- a/src/libsync/syncfileitem.h
++++ b/src/libsync/syncfileitem.h
+@@ -209,12 +209,19 @@ public:
+             || !_errorString.isEmpty();
+     }
+ 
++    // A classified local Office temporary exclusion is not a failed sync.
++    [[nodiscard]] bool isExpectedOfficeExclusion() const
++    {
++        return _isExpectedOfficeExclusion && _status == FileIgnored
++            && _instruction == CSYNC_INSTRUCTION_IGNORE && !_isUploadForbiddenItemKept;
++    }
++
+     /**
+      * Whether this item should appear on the issues tab.
+      */
+     [[nodiscard]] bool showInIssuesTab() const
+     {
+-        return hasErrorStatus() || _status == SyncFileItem::Conflict;
++        return !isExpectedOfficeExclusion() && (hasErrorStatus() || _status == SyncFileItem::Conflict);
+     }
+ 
+     /**
+@@ -275,6 +282,8 @@ public:
+     bool _errorMayBeBlacklisted BITFIELD(1);
+ 
+     // Variables useful to report to the user
++    // OKFlex: local Office temporary file explicitly excluded by a rule.
++    bool _isExpectedOfficeExclusion = false;
+     Status _status BITFIELD(4);
+     bool _isRestoration BITFIELD(1); // The original operation was forbidden, and this is a restoration
+     bool _isSelectiveSync BITFIELD(1); // The file is removed or ignored because it is in the selective sync list
+diff --git a/src/libsync/syncresult.cpp b/src/libsync/syncresult.cpp
+index c73343b..7b7339a 100644
+--- a/src/libsync/syncresult.cpp
++++ b/src/libsync/syncresult.cpp
+@@ -107,7 +107,8 @@ QString SyncResult::folder() const
+ 
+ void SyncResult::processCompletedItem(const SyncFileItemPtr &item)
+ {
+-    if (Progress::isWarningKind(item->_status)) {
++    const bool expectedExclusion = item->isExpectedOfficeExclusion();
++    if (!expectedExclusion && Progress::isWarningKind(item->_status)) {
+         // Count any error conditions, error strings will have priority anyway.
+         _foundFilesNotSynced = true;
+     }
+@@ -175,7 +176,7 @@ void SyncResult::processCompletedItem(const SyncFileItemPtr &item)
+                 // nothing.
+                 break;
+             }
+-        } else if (item->_instruction == CSYNC_INSTRUCTION_IGNORE) {
++        } else if (item->_instruction == CSYNC_INSTRUCTION_IGNORE && !expectedExclusion) {
+             _foundFilesNotSynced = true;
+         }
+     }
+diff --git a/test/testsyncfileitem.cpp b/test/testsyncfileitem.cpp
+index c036f43..0633539 100644
+--- a/test/testsyncfileitem.cpp
++++ b/test/testsyncfileitem.cpp
+@@ -12,6 +12,7 @@
+ 
+ #include "syncfileitem.h"
+ #include "logger.h"
++#include "syncresult.h"
+ 
+ using namespace OCC;
+ 
+@@ -37,6 +38,37 @@ private Q_SLOTS:
+         return i;
+     }
+ 
++    void testExpectedOfficeExclusion()
++    {
++        auto item = SyncFileItemPtr(new SyncFileItem);
++        item->_file = QStringLiteral("~$example.docx");
++        item->_errorString = QStringLiteral("Excluded");
++        item->_instruction = CSYNC_INSTRUCTION_IGNORE;
++        item->_status = SyncFileItem::FileIgnored;
++        item->_isExpectedOfficeExclusion = true;
++        QVERIFY(item->isExpectedOfficeExclusion());
++        QVERIFY(!item->showInIssuesTab());
++        SyncResult expected;
++        expected.processCompletedItem(item);
++        QVERIFY(!expected.foundFilesNotSynced());
++        item->_isUploadForbiddenItemKept = true;
++        QVERIFY(!item->isExpectedOfficeExclusion());
++        SyncResult forbidden;
++        forbidden.processCompletedItem(item);
++        QVERIFY(forbidden.foundFilesNotSynced());
++        item->_isUploadForbiddenItemKept = false;
++        item->_isExpectedOfficeExclusion = false;
++        SyncResult other;
++        other.processCompletedItem(item);
++        QVERIFY(other.foundFilesNotSynced());
++        item->_isExpectedOfficeExclusion = true;
++        item->_status = SyncFileItem::NormalError;
++        QVERIFY(!item->isExpectedOfficeExclusion());
++        SyncResult error;
++        error.processCompletedItem(item);
++        QVERIFY(error.foundFilesNotSynced());
++    }
++
+     void testComparator_data() {
+         QTest::addColumn<SyncFileItem>("a");
+         QTest::addColumn<SyncFileItem>("b");
+diff --git a/translations/client_ru.ts b/translations/client_ru.ts
+index 8eac41a..570f0c6 100644
+--- a/translations/client_ru.ts
++++ b/translations/client_ru.ts
+@@ -3323,6 +3323,10 @@ For advanced users: this issue might be related to multiple sync database files
+         <extracomment>%1 is the current sync status message, for example &quot;Setup error&quot;.</extracomment>
+         <translation>%1 (синхронизация приостановлена)</translation>
+     </message>
++    <message>
++        <source>Some files could not be synced!</source>
++        <translation>Не удалось синхронизировать некоторые файлы!</translation>
++    </message>
+ </context>
+ <context>
+     <name>OCC::FolderStatusDelegate</name>
