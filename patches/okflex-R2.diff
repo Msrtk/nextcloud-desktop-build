@@ -1,0 +1,94 @@
+diff --git a/src/common/filesystembase.cpp b/src/common/filesystembase.cpp
+index 416cf58..3a20ebd 100644
+--- a/src/common/filesystembase.cpp
++++ b/src/common/filesystembase.cpp
+@@ -155,7 +155,7 @@ void FileSystem::setFileReadOnly(const QString &filename, bool readonly)
+         newFileAttributes = newFileAttributes & (~FILE_ATTRIBUTE_READONLY);
+     }
+ 
+-    if (SetFileAttributesW(rawWindowsFilename, newFileAttributes) == 0) {
++    if (newFileAttributes != fileAttributes && SetFileAttributesW(rawWindowsFilename, newFileAttributes) == 0) {
+         const auto lastError = GetLastError();
+         qCWarning(lcFileSystem()).nospace() << "SetFileAttributesW failed, action=" << (readonly ? "readonly" : "read write") << " filename=" << windowsFilename << " lastError=" << lastError << " errorMessage=" << Utility::formatWinError(lastError);
+     }
+@@ -911,6 +911,35 @@ bool FileSystem::setAclPermission(const QString &unsafePath, FolderPermissions p
+     constexpr DWORD shareMode = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+     constexpr DWORD creationDisposition = OPEN_EXISTING;
+     constexpr DWORD flagsAndAttributes = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
++    // A read-write request needs no ACL mutation when there are no deny ACEs.
++    // Do not request WRITE_DAC merely to discover that nothing needs changing.
++    if (permissions == FolderPermissions::ReadWrite) {
++        Utility::UniqueHandle readHandle;
++        readHandle.reset(CreateFileW(rawPath, READ_CONTROL, shareMode, nullptr, creationDisposition, flagsAndAttributes, nullptr));
++        if (readHandle.get() != INVALID_HANDLE_VALUE) {
++            PACL acl = nullptr;
++            PSECURITY_DESCRIPTOR descriptor = nullptr;
++            const auto result = GetSecurityInfo(readHandle.get(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
++                                                nullptr, nullptr, &acl, nullptr, &descriptor);
++            Utility::UniqueLocalFree<PSECURITY_DESCRIPTOR> descriptorOwner;
++            descriptorOwner.reset(descriptor);
++            if (result == ERROR_SUCCESS && acl && IsValidAcl(acl)) {
++                bool noDeny = true;
++                for (DWORD i = 0; i < acl->AceCount; ++i) {
++                    void *ace = nullptr;
++                    if (!GetAce(acl, i, &ace) || !ace ||
++                        reinterpret_cast<PACE_HEADER>(ace)->AceType != ACCESS_ALLOWED_ACE_TYPE) {
++                        noDeny = false;
++                        break;
++                    }
++                }
++                if (noDeny) {
++                    return true;
++                }
++            }
++        }
++    }
++
+     fileHandle.reset(CreateFileW(rawPath, desiredAccess, shareMode, nullptr, creationDisposition, flagsAndAttributes, nullptr));
+ 
+     if (fileHandle.get() == INVALID_HANDLE_VALUE) {
+diff --git a/src/libsync/logger.cpp b/src/libsync/logger.cpp
+index b901cd2..8449839 100644
+--- a/src/libsync/logger.cpp
++++ b/src/libsync/logger.cpp
+@@ -32,6 +32,8 @@ namespace {
+ constexpr int TemporaryLogRetentionHours = 4;
+ constexpr int CrashLogSize = 20;
+ constexpr auto MaxLogLinesCount = 50000;
++constexpr qint64 MaxOrdinaryLogFileBytes = 8LL * 1024 * 1024;
++constexpr qint64 MaxOrdinaryLogArchiveBytes = 92LL * 1024 * 1024;
+ constexpr auto MaxLogLinesBeforeFlush = 10;
+ 
+ static QtMessageHandler s_originalMessageHandler = nullptr;
+@@ -134,7 +136,7 @@ void Logger::doLog(QtMsgType type, const QMessageLogContext &ctx, const QString
+     {
+         QMutexLocker lock(&_mutex);
+ 
+-        if (!_logDirectory.isEmpty() && _logstream && linesCounter >= MaxLogLinesCount) {
++        if (!_logDirectory.isEmpty() && _logstream && (linesCounter >= MaxLogLinesCount || _logFile->size() >= MaxOrdinaryLogFileBytes)) {
+             linesCounter = 0;
+             enterNextLogFileNoLock(_logDirectory, _logExpire, u"nextcloud.log"_s, LogType::Log);
+         }
+@@ -411,6 +413,22 @@ bool Logger::enterNextLogFileNoLock(const QString &directory, int expiry, const
+                 QFile::remove(compressedName);
+             }
+         }
++        // Limit only closed, ordinary logs belonging to the rotation naming scheme.
++        if (type == LogType::Log && baseFileName == u"nextcloud.log"_s) {
++            const QRegularExpression ordinaryLogName(QStringLiteral(R"(^[0-9]{8}_[0-9]{4}_nextcloud\.log\.[0-9]+(?:\.gz)?$)"));
++            const auto entries = dir.entryInfoList({QStringLiteral("*_nextcloud.log.*")}, QDir::Files | QDir::NoSymLinks, QDir::Time | QDir::Reversed);
++            qint64 total = 0;
++            for (const auto &entry : entries) {
++                if (ordinaryLogName.match(entry.fileName()).hasMatch() && entry.fileName() != newLogName)
++                    total += entry.size();
++            }
++            for (const auto &entry : entries) {
++                if (total <= MaxOrdinaryLogArchiveBytes)
++                    break;
++                if (ordinaryLogName.match(entry.fileName()).hasMatch() && entry.fileName() != newLogName && dir.remove(entry.fileName()))
++                    total -= entry.size();
++            }
++        }
+         return true;
+     }
+     return false;
