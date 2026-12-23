@@ -69,6 +69,23 @@ foreach ($line in (MsiQuery 'SELECT `Property`, `Value` FROM `Property`')) {
     $key,$value = $line -split '\|',2
     $properties[$key] = $value
 }
+$properties.GetEnumerator() | Sort-Object Name |
+    ForEach-Object { "$($_.Name)=$($_.Value)" } |
+    Set-Content "$out\msi-properties-precheck.txt"
+
+MsiQuery 'SELECT `UpgradeCode`, `VersionMin`, `VersionMax`, `Attributes`, `ActionProperty` FROM `Upgrade`' |
+    Set-Content "$out\msi-upgrade-precheck.txt"
+
+MsiQuery 'SELECT `Condition`, `Description` FROM `LaunchCondition`' |
+    Set-Content "$out\msi-conditions-precheck.txt"
+
+Write-Host '=== ACTUAL MSI PROPERTIES ==='
+Get-Content "$out\msi-properties-precheck.txt"
+
+Write-Host '=== GENERATED OEM CONFIGURATION ==='
+Get-Content "$work\OEM.wxi"
+
+
 foreach ($pair in @(@('ProductName','OKFlex Sync'),@('Manufacturer','Okflex'),@('UpgradeCode','{CE96678F-599A-567C-8686-854F9E31D903}'),@('SKIPAUTOUPDATE','1'))) {
     if ($properties[$pair[0]] -ne $pair[1]) { throw "MSI identity mismatch: $($pair[0])" }
 }
