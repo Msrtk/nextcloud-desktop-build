@@ -244,10 +244,16 @@ jobs:
         shell: pwsh
         run: |
           $locations = Join-Path $env:GITHUB_WORKSPACE "$env:CRAFT_TARGET\etc\blueprints\locations"
-          $info = Get-Content "$env:GITHUB_WORKSPACE\build-info.txt" | ConvertFrom-StringData
+          $info = Get-Content -Raw "$env:GITHUB_WORKSPACE\build-info.txt" | ConvertFrom-StringData
           foreach ($item in @(@('craft-blueprints-kde','KDE_BLUEPRINT_REVISION'),@('craft-blueprints-nextcloud','NEXTCLOUD_BLUEPRINT_REVISION'))) {
               $actual = git -C (Join-Path $locations $item[0]) rev-parse HEAD
-              if ($LASTEXITCODE -ne 0 -or $actual -ne $info[$item[1]]) { throw "Blueprint checkout mismatch: $($item[0])" }
+              if ($LASTEXITCODE -ne 0) { throw "Cannot read blueprint HEAD: $($item[0])" }
+              $expected = $info[$item[1]]
+              Write-Host "BLUEPRINT=$($item[0])"
+              Write-Host "EXPECTED=$expected"
+              Write-Host "ACTUAL=$actual"
+              if ($expected -notmatch '^[0-9a-f]{40}$') { throw "Invalid expected blueprint revision" }
+              if ($actual -ne $expected) { throw "Blueprint checkout mismatch: $($item[0])" }
           }
 
       - name: Compile
