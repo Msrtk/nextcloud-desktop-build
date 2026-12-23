@@ -1,1 +1,3 @@
 patches/*.diff text eol=lf -whitespace
+
+patches/okflex-R3-branding.diff -text -eol -whitespace
