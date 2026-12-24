@@ -8,7 +8,7 @@ OKFlex Sync is an independent, modified Windows x64 client based on [Nextcloud D
 - Repeated Windows ACL and attribute work: R2 avoids needless permission writes for the specific cases in which no ACL changes are required.
 - Very large log directories: R2 adds log rotation and archive cleanup for automatic directory logging (not a hard limit on manually configured debug output).
 - Misleading yellow sync warnings caused solely by intentionally excluded local Microsoft Office temporary files: R3 narrows the suppression to the identified expected exclusions, without changing file transfer or exclusion rules or suppressing genuine errors.
-- Windows Explorer integration, Russian translations and the tray state are included in the MSI candidate, with custom OKFlex Sync icons.
+- Windows Explorer integration, Russian translations and the tray state are included in the MSI candidate, with custom OKFlex Sync application and tray icons. Explorer status artwork is restored to the pinned upstream assets.
 - The upstream automatic updater is not exposed or activated in this fork. Review updates in this project's [releases](https://github.com/Msrtk/nextcloud-desktop-build/releases).
 
 ## Downloads and installation
@@ -22,7 +22,7 @@ For a downgrade between different MSI product versions, explicitly pass `ALLOWDO
 ## Build and verification
 
 - Upstream source: v35.0.6, commit `24f5fe9fa587905ce19f46b54b1f6a61615c384c`.
-- Patch order: `PR-10850.diff`, `okflex-R1.diff`, `okflex-R2.diff`, `okflex-R3-status.diff`, `okflex-R3-branding.diff`.
+- Patch order: `PR-10850.diff`, `okflex-R1.diff`, `okflex-R2.diff`, `okflex-R3-status.diff`, `okflex-R3-branding.diff`, `okflex-R3-final.diff`, exact upstream Explorer artwork restore, `okflex-R3-K.diff`.
 - Windows x64, MSVC 2022, Qt 6.11.2, Craft. See the workflow and build scripts for details and recorded dependency revisions.
 - R3 includes actual modified source, build inputs, MSI metadata, file hashes, a payload inventory and CTest results. The historical UpdaterTest failure is allowed only for a test candidate if it is the sole failure.
 - Review [release checklist](RELEASE-CHECKLIST.md) before publishing binaries.
@@ -38,3 +38,7 @@ This project includes AI-assisted changes, reviewed and tested through the build
 ### R3 final candidate revision
 
 English is the source language; new About and legal notice strings have Russian translations. State icons use a larger visible area. The MSI audit uses the native Windows Installer API in read-only mode. Installation metadata may reside in the 32-bit registry view while the update policy resides in the 64-bit view. This is an unsigned candidate, not an approved release. Same-version revision rollback and third-party redistribution review remain pending.
+
+### Build 6 candidate
+
+Restore original Explorer status artwork byte-for-byte, including the shared status symbol, while preserving OKFlex Sync application and tray branding. Explicitly ignored local Office temporary files may have previous journal or remote entries; these remain excluded without a failed-sync warning when the file name is recognized. Remote-only exclusions, directories and genuine errors still warn. No transfer or deletion behavior is changed. Add updater failure diagnostics and targeted classification tests. Windows verification is pending.

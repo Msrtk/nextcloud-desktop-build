@@ -110,6 +110,32 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Final patch apply failed' }
           git -C "$upstream" diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Final diff check failed' }
+          # Revert only Explorer overlay artwork to the exact pinned upstream bytes.
+          $overlayPaths = @(
+              "shell_integration/windows/NCOverlays/ico/Error.ico"
+              "shell_integration/windows/NCOverlays/ico/OK.ico"
+              "shell_integration/windows/NCOverlays/ico/OK_Shared.ico"
+              "shell_integration/windows/NCOverlays/ico/Sync.ico"
+              "shell_integration/windows/NCOverlays/ico/Warning.ico"
+              "shell_integration/icons/SVG/Error.svg"
+              "shell_integration/icons/SVG/OK.svg"
+              "shell_integration/icons/SVG/Shared.svg"
+              "shell_integration/icons/SVG/Sync.svg"
+              "shell_integration/icons/SVG/Warning.svg"
+          )
+          git -C "$upstream" restore --source=HEAD --worktree -- @overlayPaths
+          if ($LASTEXITCODE -ne 0) { throw 'Explorer artwork restore failed' }
+          git -C "$upstream" diff --quiet HEAD -- @overlayPaths
+          if ($LASTEXITCODE -ne 0) { throw 'Explorer artwork differs from upstream' }
+          Write-Host "EXPLORER_ARTWORK=UPSTREAM_EXACT"
+          $kPatch = "$env:GITHUB_WORKSPACE\patches\okflex-R3-K.diff"
+          if ((Get-FileHash $kPatch -Algorithm SHA256).Hash -ne "65B44678D2E255B3781B31FCA38F7A304B3031BBE807A4806FB0EC9342D2AF68") { throw 'K patch checksum mismatch' }
+          git -C "$upstream" apply --check "$kPatch"
+          if ($LASTEXITCODE -ne 0) { throw 'K patch check failed' }
+          git -C "$upstream" apply "$kPatch"
+          if ($LASTEXITCODE -ne 0) { throw 'K patch apply failed' }
+          git -C "$upstream" diff --check
+          if ($LASTEXITCODE -ne 0) { throw 'K diff check failed' }
           # Archive the exact modified tree before compiling. Git archive HEAD would omit patches.
           git -C "$upstream" add -A
           if ($LASTEXITCODE -ne 0) { throw 'Cannot stage source snapshot' }
@@ -133,6 +159,8 @@ jobs:
               "CORRESPONDING_SOURCE_TREE=$tree"
               "R3_STATUS_SHA256=$((Get-FileHash "$env:GITHUB_WORKSPACE\patches\okflex-R3-status.diff").Hash)"
               "R3_BRANDING_SHA256=$((Get-FileHash "$env:GITHUB_WORKSPACE\patches\okflex-R3-branding.diff").Hash)"
+              "EXPLORER_ARTWORK=UPSTREAM_EXACT"
+              "R3_K_SHA256=$((Get-FileHash $kPatch).Hash)"
           ) | Set-Content "$env:GITHUB_WORKSPACE\build-info.txt"
 
           Get-PSDrive C,D -ErrorAction SilentlyContinue
@@ -299,35 +327,52 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
           $build = Join-Path $env:GITHUB_WORKSPACE "$env:CRAFT_TARGET\build\nextcloud-client\work\build"
-          $report = Join-Path $env:GITHUB_WORKSPACE "updater-diagnostic.txt"
+          $diag = Join-Path $env:GITHUB_WORKSPACE 'updater-diagnostics'
+          New-Item -ItemType Directory -Force $diag | Out-Null
           Set-Location $build
-
-          & ctest -V -R "^UpdaterTest$" --timeout 60 2>&1 |
-              Tee-Object -FilePath $report
-
+          $report = Join-Path $diag 'summary.txt'
+          $since = Get-Date
+          & ctest -VV -R '^UpdaterTest$' --timeout 60 2>&1 | Out-File "$diag\ctest.txt"
           "CTEST_RC=$LASTEXITCODE" | Add-Content $report
-
-          $exe = Join-Path $build "bin\UpdaterTest.exe"
-          if (!(Test-Path $exe)) {
-              throw "UpdaterTest executable not found"
+          Select-String -Path CMakeCache.txt -Pattern 'Qt6HttpServer|Qt6_DIR|CMAKE_CXX_COMPILER|BUILD_UPDATER' | Out-File "$diag\cmake.txt"
+          $exe = Join-Path $build 'bin\UpdaterTest.exe'
+          if (!(Test-Path $exe)) { throw 'UpdaterTest executable not found' }
+          $env:QT_DEBUG_PLUGINS = '1'
+          $env:QT_LOGGING_RULES = 'qt.network.*=true;qt.core.plugin.*=true;nextcloud.*=true'
+          foreach ($dir in @((Split-Path $exe), "$env:GITHUB_WORKSPACE\$env:CRAFT_TARGET\bin")) {
+              Get-ChildItem $dir -Filter 'Qt6*.dll' -File | Select-Object Name,Length,@{n='Version';e={$_.VersionInfo.FileVersion}} | Out-File "$diag\dlls.txt" -Append
           }
-
-          $stdout = Join-Path $env:GITHUB_WORKSPACE "updater-stdout.txt"
-          $stderr = Join-Path $env:GITHUB_WORKSPACE "updater-stderr.txt"
-
-          $p = Start-Process -FilePath $exe `
-              -WorkingDirectory (Split-Path $exe) `
-              -RedirectStandardOutput $stdout `
-              -RedirectStandardError $stderr `
-              -PassThru
-
-          if ($p.WaitForExit(60000)) {
-              "UPDATER_EXIT_CODE=$($p.ExitCode)" |
-                  Tee-Object -FilePath $report -Append
-          } else {
-              $p.Kill()
-              "UPDATER_TIMEOUT=YES" | Add-Content $report
+          $dumpbin = Get-Command dumpbin.exe -ErrorAction SilentlyContinue
+          if (!$dumpbin) {
+              $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+              if (Test-Path $vswhere) {
+                  $vs = & $vswhere -latest -products '*' -property installationPath
+                  if ($vs) { $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1 }
+              }
           }
+          if ($dumpbin) {
+              $tool = if ($dumpbin.Source) { $dumpbin.Source } else { $dumpbin.FullName }
+              & $tool /DEPENDENTS $exe 2>&1 | Out-File "$diag\dependencies.txt"
+          } else { 'DUMPBIN_NOT_FOUND' | Add-Content $report }
+          function Invoke-UpdaterProbe([string]$name, [string]$arguments) {
+              $p = Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory (Split-Path $exe) -RedirectStandardOutput "$diag\$name.stdout.txt" -RedirectStandardError "$diag\$name.stderr.txt" -PassThru
+              if ($p.WaitForExit(60000)) {
+                  "$name EXIT=$($p.ExitCode) HEX=$('{0:X8}' -f $p.ExitCode)" | Add-Content $report
+              } else {
+                  $p.Kill()
+                  $p.WaitForExit()
+                  "$name TIMEOUT" | Add-Content $report
+              }
+          }
+          Invoke-UpdaterProbe 'functions' '-functions'
+          Invoke-UpdaterProbe 'full' "-v2 -o `"$diag\full.qtest.txt`",txt"
+          $functions = @(Get-Content "$diag\functions.stdout.txt" | Where-Object { $_ -match '^test[A-Za-z0-9_]+\(\)$' } | ForEach-Object { $_ -replace '\(\)$','' })
+          "FUNCTIONS=$($functions -join ',')" | Add-Content $report
+          foreach ($fn in $functions) {
+              Invoke-UpdaterProbe $fn "$fn -v2 -o `"$diag\$fn.qtest.txt`",txt"
+          }
+          Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=$since;Id=1000,1001,1026,33,59} -ErrorAction SilentlyContinue | Select-Object TimeCreated,Id,ProviderName,Message | Format-List | Out-File "$diag\events.txt"
+          Get-Content $report
 
       - name: Validate experimental package eligibility
         id: eligibility
@@ -448,6 +493,7 @@ jobs:
           Copy-Item "$env:GITHUB_WORKSPACE\patches\okflex-R3-status.diff" $output
           Copy-Item "$env:GITHUB_WORKSPACE\patches\okflex-R3-branding.diff" $output
           Copy-Item "$env:GITHUB_WORKSPACE\patches\okflex-R3-final.diff" $output
+          Copy-Item "$env:GITHUB_WORKSPACE\patches\okflex-R3-K.diff" $output
           Copy-Item "$env:GITHUB_WORKSPACE\CHANGELOG.md" $output
           Copy-Item "$env:GITHUB_WORKSPACE\RELEASE-CHECKLIST.md" $output
           Copy-Item "$env:GITHUB_WORKSPACE\README.md" $output
@@ -520,6 +566,7 @@ jobs:
           path: |
             build-info.txt
             test-results.xml
+            updater-diagnostics/
             updater-diagnostic.txt
             updater-stdout.txt
             updater-stderr.txt

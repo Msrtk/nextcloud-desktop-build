@@ -1,4 +1,4 @@
-﻿# Changelog
+# Changelog
 
 ## 35.0.6 - Research build 1
 
@@ -25,3 +25,10 @@
 - Validate the actual QtKeychain translation location.
 - Retain warnings for Office exclusions with uncertain remote or journal state.
 - Candidate only: Windows validation and redistribution review remain pending.
+
+### R3 build 6 candidate
+- Restore the five original Explorer status ICOs and five associated SVGs byte-for-byte; retain application and tray artwork.
+- Refine reporting for explicitly ignored local Office temporary files with previous journal/remote entries; keep remote-only exclusions and real errors visible.
+- Guard missing activity icons and add Office name classification tests.
+- Initialize the logger before Qt Test captures messages; collect updater failure diagnostics per test function.
+- Windows runtime validation pending.

@@ -21,3 +21,7 @@ This is a candidate gate, not a certification or legal opinion.
 ## Known decisions
 
 R3 uses a separate MSI product family with an explicit legacy-MSI upgrade path. The current program directory is reused when the old MSI reports it; clean installations default to the new product name. Old account internals remain to avoid reauthorization or database rebuilding; actual preservation has not yet been tested with R3. Managed device policies in the upstream registry path remain honored. The installer remains unsigned.
+
+Build 6 remains experimental: verify Office exclusion classification, overlay rendering, updater tests and third-party notices before release.
+
+- [ ] Compare Explorer overlays with upstream at all icon sizes and in Details view, including shared items. Confirm Office local/remote distinction and that a real sync error still triggers a warning.

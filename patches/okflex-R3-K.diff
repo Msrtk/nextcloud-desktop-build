@@ -1,0 +1,139 @@
+diff --git a/src/gui/activity/qml/ActivityItemContent.qml b/src/gui/activity/qml/ActivityItemContent.qml
+index 253c164..5195951 100644
+--- a/src/gui/activity/qml/ActivityItemContent.qml
++++ b/src/gui/activity/qml/ActivityItemContent.qml
+@@ -114,7 +114,7 @@ RowLayout {
+ 
+             cache: true
+             fillMode: Image.PreserveAspectFit
+-            source: model.icon + "/" + palette.text
++            source: model.icon ? model.icon + "/" + palette.text : ""
+             sourceSize.height: 64
+             sourceSize.width: 64
+             mipmap: true // Addresses grainy downscale
+diff --git a/src/libsync/discovery.cpp b/src/libsync/discovery.cpp
+index 5c361d7..0edf278 100644
+--- a/src/libsync/discovery.cpp
++++ b/src/libsync/discovery.cpp
+@@ -419,14 +419,22 @@ bool ProcessDirectoryJob::handleExcluded(const QString &path, const Entries &ent
+         case CSYNC_FILE_EXCLUDE_LIST: {
+             item->_errorString = tr("File is listed on the ignore list.");
+             const auto name = QFileInfo(item->_file).fileName();
+-            const auto suffix = QFileInfo(name).suffix().toLower();
++            // The ignore-list decision has already been made. This changes reporting only.
++            // A local scratch file can have an old journal/server entry; that does not
++            // turn it into a failed transfer. Keep remote-only items visible.
+             item->_isExpectedOfficeExclusion = isLocal && !isDirectory
+-                && !entries.serverEntry.isValid() && !entries.dbEntry.isValid()
+-                && ((name.startsWith(QStringLiteral("~$"))
+-                        && (suffix == QStringLiteral("doc") || suffix == QStringLiteral("docx")
+-                            || suffix == QStringLiteral("xls") || suffix == QStringLiteral("xlsx")))
+-                    || (name.startsWith(QStringLiteral("~WRL"), Qt::CaseInsensitive)
+-                        && suffix == QStringLiteral("tmp")));
++                && !(entries.dbEntry.isValid() && entries.dbEntry.isDirectory())
++                && !hasForbiddenFilename && !hasForbiddenBasename
++                && !hasForbiddenExtension && !containsForbiddenCharacters
++                && !_discoveryData->_serverBlacklistedFiles.contains(localName)
++                && SyncFileItem::isOfficeTemporaryFileName(name);
++            if (name.startsWith(QStringLiteral("~$")) || name.startsWith(QStringLiteral("~WRL"), Qt::CaseInsensitive)) {
++                qCInfo(lcDisco) << "Office exclusion classification:" << item->_file
++                                << "local" << isLocal << "directory" << isDirectory
++                                << "remote" << entries.serverEntry.isValid() << "journal" << entries.dbEntry.isValid()
++                                << "queryServer" << _queryServer << "queryLocal" << _queryLocal
++                                << "expected" << item->_isExpectedOfficeExclusion;
++            }
+             break;
+         }
+         case CSYNC_FILE_EXCLUDE_INVALID_CHAR:
+diff --git a/src/libsync/syncfileitem.cpp b/src/libsync/syncfileitem.cpp
+index 05b9d55..41154ab 100644
+--- a/src/libsync/syncfileitem.cpp
++++ b/src/libsync/syncfileitem.cpp
+@@ -86,6 +86,19 @@ ItemEncryptionStatus fromEndToEndEncryptionApiVersion(const double version)
+ 
+ }
+ 
++bool SyncFileItem::isOfficeTemporaryFileName(const QString &name)
++{
++    const auto dot = name.lastIndexOf(QLatin1Char('.'));
++    if (dot <= 2)
++        return false;
++    const auto suffix = name.mid(dot + 1).toLower();
++    return (name.startsWith(QStringLiteral("~$"))
++               && (suffix == QStringLiteral("doc") || suffix == QStringLiteral("docx")
++                   || suffix == QStringLiteral("xls") || suffix == QStringLiteral("xlsx")))
++        || (name.startsWith(QStringLiteral("~WRL"), Qt::CaseInsensitive)
++            && dot > 4 && suffix == QStringLiteral("tmp"));
++}
++
+ SyncJournalFileRecord SyncFileItem::toSyncJournalFileRecordWithInode(const QString &localFileName) const
+ {
+     SyncJournalFileRecord rec;
+diff --git a/src/libsync/syncfileitem.h b/src/libsync/syncfileitem.h
+index df0317a..72643f5 100644
+--- a/src/libsync/syncfileitem.h
++++ b/src/libsync/syncfileitem.h
+@@ -209,7 +209,10 @@ public:
+             || !_errorString.isEmpty();
+     }
+ 
+-    // A classified local Office temporary exclusion is not a failed sync.
++    // Only recognized Office scratch names on the explicit ignore list qualify.
++    static bool isOfficeTemporaryFileName(const QString &name);
++
++    // A classified Office temporary exclusion is not a failed sync.
+     [[nodiscard]] bool isExpectedOfficeExclusion() const
+     {
+         return _isExpectedOfficeExclusion && _status == FileIgnored
+diff --git a/test/testsyncfileitem.cpp b/test/testsyncfileitem.cpp
+index 0633539..fc5b496 100644
+--- a/test/testsyncfileitem.cpp
++++ b/test/testsyncfileitem.cpp
+@@ -38,6 +38,17 @@ private Q_SLOTS:
+         return i;
+     }
+ 
++    void testOfficeTemporaryNames()
++    {
++        QVERIFY(SyncFileItem::isOfficeTemporaryFileName(QStringLiteral("~$example.docx")));
++        QVERIFY(SyncFileItem::isOfficeTemporaryFileName(QStringLiteral("~$example.XLSX")));
++        QVERIFY(SyncFileItem::isOfficeTemporaryFileName(QStringLiteral("~WRL0003.tmp")));
++        QVERIFY(!SyncFileItem::isOfficeTemporaryFileName(QStringLiteral("example.docx")));
++        QVERIFY(!SyncFileItem::isOfficeTemporaryFileName(QStringLiteral("~other.tmp")));
++        QVERIFY(!SyncFileItem::isOfficeTemporaryFileName(QStringLiteral("~$example.pdf")));
++        QVERIFY(!SyncFileItem::isOfficeTemporaryFileName(QStringLiteral("~$.docx")));
++    }
++
+     void testExpectedOfficeExclusion()
+     {
+         auto item = SyncFileItemPtr(new SyncFileItem);
+diff --git a/test/testupdater.cpp b/test/testupdater.cpp
+index 3991144..68bb459 100644
+--- a/test/testupdater.cpp
++++ b/test/testupdater.cpp
+@@ -9,6 +9,7 @@
+  */
+ 
+ #include <QtTest>
++#include <cstdio>
+ 
+ #include "common/filesystembase.h"
+ #include "updater/updater.h"
+@@ -194,5 +195,16 @@ private Q_SLOTS:
+ #endif
+ };
+ 
+-QTEST_GUILESS_MAIN(TestUpdater)
++int main(int argc, char **argv)
++{
++    std::fputs("UpdaterTest: entered main\n", stderr);
++    std::fflush(stderr);
++    QCoreApplication app(argc, argv);
++    std::fputs("UpdaterTest: QCoreApplication ready\n", stderr);
++    std::fflush(stderr);
++    // Initialize the application logger before Qt Test installs its message handler.
++    OCC::Logger::instance();
++    TestUpdater test;
++    return QTest::qExec(&test, argc, argv);
++}
+ #include "testupdater.moc"
