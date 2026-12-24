@@ -102,6 +102,14 @@ jobs:
 
           git -C "$upstream" diff --check
           if ($LASTEXITCODE -ne 0) { throw 'R3 diff check failed' }
+          $finalPatch = "$env:GITHUB_WORKSPACE\patches\okflex-R3-final.diff"
+          if ((Get-FileHash $finalPatch -Algorithm SHA256).Hash -ne "7E5F52165001BF1421649405074A467435B6C5932D5C32961ED78EE703901C42") { throw 'Final patch checksum mismatch' }
+          git -C "$upstream" apply --check "$finalPatch"
+          if ($LASTEXITCODE -ne 0) { throw 'Final patch check failed' }
+          git -C "$upstream" apply "$finalPatch"
+          if ($LASTEXITCODE -ne 0) { throw 'Final patch apply failed' }
+          git -C "$upstream" diff --check
+          if ($LASTEXITCODE -ne 0) { throw 'Final diff check failed' }
           # Archive the exact modified tree before compiling. Git archive HEAD would omit patches.
           git -C "$upstream" add -A
           if ($LASTEXITCODE -ne 0) { throw 'Cannot stage source snapshot' }
@@ -439,6 +447,8 @@ jobs:
           Copy-Item "$env:GITHUB_WORKSPACE\build-inputs.zip" $output
           Copy-Item "$env:GITHUB_WORKSPACE\patches\okflex-R3-status.diff" $output
           Copy-Item "$env:GITHUB_WORKSPACE\patches\okflex-R3-branding.diff" $output
+          Copy-Item "$env:GITHUB_WORKSPACE\patches\okflex-R3-final.diff" $output
+          Copy-Item "$env:GITHUB_WORKSPACE\CHANGELOG.md" $output
           Copy-Item "$env:GITHUB_WORKSPACE\RELEASE-CHECKLIST.md" $output
           Copy-Item "$env:GITHUB_WORKSPACE\README.md" $output
 

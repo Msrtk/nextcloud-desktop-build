@@ -16,3 +16,12 @@
 - Add explicit downgrade opt-in for different MSI versions, legacy MSI detection and protected candidate packaging.
 - Include exact patched source and build inputs plus MSI and payload inventory.
 - Windows build, runtime, upgrade, rollback and redistribution review pending.
+
+## R3 final candidate revision
+
+- Increase visible state icon area without changing shell overlay assets.
+- Translate new About and legal notice text into Russian using Qt translation contexts.
+- Replace MSI COM property queries with read-only native MSI API queries.
+- Validate the actual QtKeychain translation location.
+- Retain warnings for Office exclusions with uncertain remote or journal state.
+- Candidate only: Windows validation and redistribution review remain pending.

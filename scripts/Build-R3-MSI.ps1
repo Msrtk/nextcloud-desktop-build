@@ -25,6 +25,7 @@ foreach ($dir in @('i18n','share','translations','plugins')) {
 foreach ($name in @('nextcloud.exe','NCOverlays.dll','NCContextMenu.dll','CfApiShellExtensions.dll','i18n\client_ru.qm')) {
     if (!(Test-Path "$harvest\$name")) { throw "Missing payload: $name" }
 }
+if (!(Test-Path "$harvest\share\qt6keychain\translations\qtkeychain_ru.qm") -and !(Test-Path "$harvest\i18n\qtkeychain_ru.qm")) { throw 'Russian QtKeychain translation missing' }
 # Generated WiX files are installed by the upstream BUILD_WIN_MSI option.
 foreach ($name in @('make-msi.bat','OEM.wxi','collect-transform.xsl','Nextcloud.wxs','Platform.wxi','RegistryCleanup.vbs','RegistryCleanupCustomAction.wxs','EnsureACL.js','banner.bmp','dialog.bmp','NCMsiHelper.wxs','NCMsiHelper64.dll','WinShellExt.wxs')) {
     $file = Join-Path "$root\msi" $name
@@ -52,17 +53,46 @@ $version = (Get-Item "$harvest\nextcloud.exe").VersionInfo
 if ($version.ProductName -ne 'OKFlex Sync' -or $version.CompanyName -ne 'Okflex') {
     throw "Unexpected executable identity: $($version.ProductName) / $($version.CompanyName)"
 }
-$installer = New-Object -ComObject WindowsInstaller.Installer
-$db = $installer.OpenDatabase($msiPath, 0)
+Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class R3Msi {
+ [DllImport("msi.dll", CharSet=CharSet.Unicode)] public static extern uint MsiOpenDatabaseW(string path, IntPtr persist, out uint db);
+ [DllImport("msi.dll", CharSet=CharSet.Unicode)] public static extern uint MsiDatabaseOpenViewW(uint db,string sql,out uint view);
+ [DllImport("msi.dll")] public static extern uint MsiViewExecute(uint view,uint record);
+ [DllImport("msi.dll")] public static extern uint MsiViewFetch(uint view,out uint record);
+ [DllImport("msi.dll")] public static extern uint MsiRecordGetFieldCount(uint record);
+ [DllImport("msi.dll", CharSet=CharSet.Unicode)] public static extern uint MsiRecordGetStringW(uint record,uint field,StringBuilder value,ref uint size);
+ [DllImport("msi.dll")] public static extern uint MsiCloseHandle(uint handle);
+}
+'@
+function Assert-Msi([uint32]$rc) { if ($rc -ne 0) { throw "MSI API error $rc" } }
 function MsiQuery([string]$sql) {
-    $view = $db.OpenView($sql)
-    $view.Execute()
+    [uint32]$db = 0; [uint32]$view = 0
     try {
-        while ($record = $view.Fetch()) {
-            $fields = for ($i=1; $i -le $record.FieldCount; $i++) { $record.StringData($i) }
-            $fields -join '|'
+        Assert-Msi ([R3Msi]::MsiOpenDatabaseW($msiPath,[IntPtr]::Zero,[ref]$db))
+        Assert-Msi ([R3Msi]::MsiDatabaseOpenViewW($db,$sql,[ref]$view))
+        Assert-Msi ([R3Msi]::MsiViewExecute($view,0))
+        while ($true) {
+            [uint32]$record = 0
+            $rc = [R3Msi]::MsiViewFetch($view,[ref]$record)
+            if ($rc -eq 259) { break }
+            Assert-Msi $rc
+            try {
+                $fields = for ($i=1; $i -le [R3Msi]::MsiRecordGetFieldCount($record); $i++) {
+                    [uint32]$size = 65536
+                    $buffer = [Text.StringBuilder]::new([int]$size)
+                    Assert-Msi ([R3Msi]::MsiRecordGetStringW($record,$i,$buffer,[ref]$size))
+                    $buffer.ToString()
+                }
+                $fields -join '|'
+            } finally { [void][R3Msi]::MsiCloseHandle($record) }
         }
-    } finally { $view.Close() }
+    } finally {
+        if ($view) { [void][R3Msi]::MsiCloseHandle($view) }
+        if ($db) { [void][R3Msi]::MsiCloseHandle($db) }
+    }
 }
 $properties = @{}
 foreach ($line in (MsiQuery 'SELECT `Property`, `Value` FROM `Property`')) {
@@ -86,7 +116,7 @@ Write-Host '=== GENERATED OEM CONFIGURATION ==='
 Get-Content "$work\OEM.wxi"
 
 
-foreach ($pair in @(@('ProductName','OKFlex Sync'),@('Manufacturer','Okflex'),@('UpgradeCode','{CE96678F-599A-567C-8686-854F9E31D903}'),@('SKIPAUTOUPDATE','1'))) {
+foreach ($pair in @(@('ProductName','OKFlex Sync'),@('ProductVersion','35.0.6.0'),@('Manufacturer','Okflex'),@('UpgradeCode','{CE96678F-599A-567C-8686-854F9E31D903}'),@('SKIPAUTOUPDATE','1'))) {
     if ($properties[$pair[0]] -ne $pair[1]) { throw "MSI identity mismatch: $($pair[0])" }
 }
 $upgradeRows = @(MsiQuery 'SELECT `UpgradeCode`, `VersionMin`, `VersionMax`, `Attributes`, `ActionProperty` FROM `Upgrade`')
@@ -103,8 +133,6 @@ Get-ChildItem $harvest -File -Recurse | ForEach-Object {
     $rel = $_.FullName.Substring($harvest.Length + 1)
     "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)  $rel"
 } | Set-Content "$out\payload-inventory.txt"
-[void][Runtime.InteropServices.Marshal]::ReleaseComObject($db)
-[void][Runtime.InteropServices.Marshal]::ReleaseComObject($installer)
 Write-Host 'MSI_READONLY_AUDIT=PASS'
 
 Copy-Item "$env:GITHUB_WORKSPACE\packages\*" $out -Exclude '*.exe','SHA256SUMS.txt'

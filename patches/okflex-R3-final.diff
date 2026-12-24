@@ -1,0 +1,233 @@
+diff --git a/src/gui/legalnotice.cpp b/src/gui/legalnotice.cpp
+index 9a8beb7..e2b2a15 100644
+--- a/src/gui/legalnotice.cpp
++++ b/src/gui/legalnotice.cpp
+@@ -47,7 +47,7 @@ void LegalNotice::customizeStyle()
+     QString notice = tr("<p>Copyright 2017-2026 Nextcloud GmbH<br />"
+                         "Copyright 2012-2023 ownCloud GmbH</p>");
+ 
+-    notice += QStringLiteral("<p>OKFlex Sync is an independently modified build. Upstream copyright notices are retained.</p>");
++    notice += tr("<p>OKFlex Sync is an independently modified build. Upstream copyright notices are retained.</p>");
+ 
+     notice += tr("<p>Licensed under the GNU General Public License (GPL) Version 2.0 or any later version.</p>");
+ 
+diff --git a/src/libsync/theme.cpp b/src/libsync/theme.cpp
+index d2724a9..572756b 100644
+--- a/src/libsync/theme.cpp
++++ b/src/libsync/theme.cpp
+@@ -696,7 +696,7 @@ QString Theme::about() const
+ {
+     const auto devString = developerStringInfo();
+ 
+-    return devString + QStringLiteral("<br>OKFlex R3 - based on Nextcloud Desktop 35.0.6. "
++    return devString + tr("<br>OKFlex R3 - based on Nextcloud Desktop 35.0.6. "
+                                          "Updates: <a href=\"https://github.com/Msrtk/nextcloud-desktop-build/releases\">project releases</a>.");
+ }
+ 
+@@ -708,7 +708,7 @@ QString Theme::aboutDetails() const
+     devString += tr("<p>This release was supplied by %1.</p>")
+               .arg(APPLICATION_VENDOR);
+ 
+-    devString += QStringLiteral("<p>Independent modified build based on Nextcloud Desktop 35.0.6. "
++    devString += tr("<p>Independent modified build based on Nextcloud Desktop 35.0.6. "
+                                 "Not affiliated with or endorsed by Nextcloud GmbH. "
+                                 "<a href=\"https://github.com/Msrtk/nextcloud-desktop-build\">Source code and build scripts</a>.</p>");
+     devString += gitSHA1();
+diff --git a/theme/black/state-error.svg b/theme/black/state-error.svg
+index bfcb7fc..44338a9 100644
+--- a/theme/black/state-error.svg
++++ b/theme/black/state-error.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — error, black</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#202020"/><g id="symbol" color="#ffffff"><path d="M44 48 L76 80 M76 48 L44 80" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/black/state-info.svg b/theme/black/state-info.svg
+index 5598b4e..180f42b 100644
+--- a/theme/black/state-info.svg
++++ b/theme/black/state-info.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — info, black</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#202020"/><g id="symbol" color="#ffffff"><circle cx="60" cy="48" r="5" fill="currentColor"/><path d="M60 63 V82" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/black/state-offline.svg b/theme/black/state-offline.svg
+index b496098..2ecff34 100644
+--- a/theme/black/state-offline.svg
++++ b/theme/black/state-offline.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — offline, black</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#202020"/><g id="symbol" color="#ffffff"><path d="M42 64 H78" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/black/state-ok.svg b/theme/black/state-ok.svg
+index 9ac34cc..057b46f 100644
+--- a/theme/black/state-ok.svg
++++ b/theme/black/state-ok.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — ok, black</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#202020"/><g id="symbol" color="#ffffff"><path d="M39 64 L54 79 L81 49" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/black/state-pause.svg b/theme/black/state-pause.svg
+index bae3fff..5e0ca2f 100644
+--- a/theme/black/state-pause.svg
++++ b/theme/black/state-pause.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — pause, black</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#202020"/><g id="symbol" color="#ffffff"><path d="M49 48 V80 M71 48 V80" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/black/state-sync.svg b/theme/black/state-sync.svg
+index a6a3537..d21f84b 100644
+--- a/theme/black/state-sync.svg
++++ b/theme/black/state-sync.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — sync, black</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#202020"/><g id="symbol" color="#ffffff"><path d="M39.7156 59.5648 A21 21 0 0 1 77.2022 52.9549" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><path d="M80.0701 57.0507 L66.0604 50.9903 L79.1668 41.8131 Z" fill="currentColor"/><g transform="rotate(180 60 65)"><path d="M39.7156 59.5648 A21 21 0 0 1 77.2022 52.9549" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><path d="M80.0701 57.0507 L66.0604 50.9903 L79.1668 41.8131 Z" fill="currentColor"/></g></g></svg>
+diff --git a/theme/black/state-warning.svg b/theme/black/state-warning.svg
+index 4fd90f9..8a94dd6 100644
+--- a/theme/black/state-warning.svg
++++ b/theme/black/state-warning.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — warning, black</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#202020"/><g id="symbol" color="#ffffff"><path d="M60 46 V69" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="60" cy="82" r="5" fill="currentColor"/></g></svg>
+diff --git a/theme/colored/state-error.svg b/theme/colored/state-error.svg
+index c37a41d..e1683f0 100644
+--- a/theme/colored/state-error.svg
++++ b/theme/colored/state-error.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — error, colored</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#D83B3B"/><g id="symbol" color="#ffffff"><path d="M44 48 L76 80 M76 48 L44 80" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/colored/state-info.svg b/theme/colored/state-info.svg
+index b05552b..8e75946 100644
+--- a/theme/colored/state-info.svg
++++ b/theme/colored/state-info.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — info, colored</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#0085D0"/><g id="symbol" color="#ffffff"><circle cx="60" cy="48" r="5" fill="currentColor"/><path d="M60 63 V82" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/colored/state-offline.svg b/theme/colored/state-offline.svg
+index 71eb991..059839b 100644
+--- a/theme/colored/state-offline.svg
++++ b/theme/colored/state-offline.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — offline, colored</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#8C939A"/><g id="symbol" color="#ffffff"><path d="M42 64 H78" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/colored/state-ok.svg b/theme/colored/state-ok.svg
+index 2a8c5ad..e7202f5 100644
+--- a/theme/colored/state-ok.svg
++++ b/theme/colored/state-ok.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — ok, colored</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#009D49"/><g id="symbol" color="#ffffff"><path d="M39 64 L54 79 L81 49" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/colored/state-pause.svg b/theme/colored/state-pause.svg
+index 5f7fc7c..a5d8c97 100644
+--- a/theme/colored/state-pause.svg
++++ b/theme/colored/state-pause.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — pause, colored</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#8C939A"/><g id="symbol" color="#ffffff"><path d="M49 48 V80 M71 48 V80" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/colored/state-sync.svg b/theme/colored/state-sync.svg
+index c5d7653..64738e0 100644
+--- a/theme/colored/state-sync.svg
++++ b/theme/colored/state-sync.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — sync, colored</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#0085D0"/><g id="symbol" color="#ffffff"><path d="M39.7156 59.5648 A21 21 0 0 1 77.2022 52.9549" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><path d="M80.0701 57.0507 L66.0604 50.9903 L79.1668 41.8131 Z" fill="currentColor"/><g transform="rotate(180 60 65)"><path d="M39.7156 59.5648 A21 21 0 0 1 77.2022 52.9549" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><path d="M80.0701 57.0507 L66.0604 50.9903 L79.1668 41.8131 Z" fill="currentColor"/></g></g></svg>
+diff --git a/theme/colored/state-warning.svg b/theme/colored/state-warning.svg
+index 33a2931..5f687b9 100644
+--- a/theme/colored/state-warning.svg
++++ b/theme/colored/state-warning.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — warning, colored</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#DDA51A"/><g id="symbol" color="#ffffff"><path d="M60 46 V69" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="60" cy="82" r="5" fill="currentColor"/></g></svg>
+diff --git a/theme/white/state-error.svg b/theme/white/state-error.svg
+index 5c21cc2..09bf552 100644
+--- a/theme/white/state-error.svg
++++ b/theme/white/state-error.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — error, white</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#ffffff"/><g id="symbol" color="#202020"><path d="M44 48 L76 80 M76 48 L44 80" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/white/state-info.svg b/theme/white/state-info.svg
+index a7abd79..b9d2ae2 100644
+--- a/theme/white/state-info.svg
++++ b/theme/white/state-info.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — info, white</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#ffffff"/><g id="symbol" color="#202020"><circle cx="60" cy="48" r="5" fill="currentColor"/><path d="M60 63 V82" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/white/state-offline.svg b/theme/white/state-offline.svg
+index a1a352f..7b04228 100644
+--- a/theme/white/state-offline.svg
++++ b/theme/white/state-offline.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — offline, white</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#ffffff"/><g id="symbol" color="#202020"><path d="M42 64 H78" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/white/state-ok.svg b/theme/white/state-ok.svg
+index 8e4d2d2..d708cc1 100644
+--- a/theme/white/state-ok.svg
++++ b/theme/white/state-ok.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — ok, white</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#ffffff"/><g id="symbol" color="#202020"><path d="M39 64 L54 79 L81 49" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/white/state-pause.svg b/theme/white/state-pause.svg
+index f497a59..6f9d863 100644
+--- a/theme/white/state-pause.svg
++++ b/theme/white/state-pause.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — pause, white</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#ffffff"/><g id="symbol" color="#202020"><path d="M49 48 V80 M71 48 V80" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+diff --git a/theme/white/state-sync.svg b/theme/white/state-sync.svg
+index 2148ff6..d7070cd 100644
+--- a/theme/white/state-sync.svg
++++ b/theme/white/state-sync.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — sync, white</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#ffffff"/><g id="symbol" color="#202020"><path d="M39.7156 59.5648 A21 21 0 0 1 77.2022 52.9549" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><path d="M80.0701 57.0507 L66.0604 50.9903 L79.1668 41.8131 Z" fill="currentColor"/><g transform="rotate(180 60 65)"><path d="M39.7156 59.5648 A21 21 0 0 1 77.2022 52.9549" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><path d="M80.0701 57.0507 L66.0604 50.9903 L79.1668 41.8131 Z" fill="currentColor"/></g></g></svg>
+diff --git a/theme/white/state-warning.svg b/theme/white/state-warning.svg
+index 066c54f..f3e23bb 100644
+--- a/theme/white/state-warning.svg
++++ b/theme/white/state-warning.svg
+@@ -1,2 +1,2 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
++<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="12.6042 11.6667 94.7917 94.7917"><!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+ <title>OKFlex Sync — warning, white</title><path id="cat" d="M23 51 L20 19 L47 37 Q60 32 73 37 L100 19 L97 51 Q109 70 95 86 Q60 112 25 86 Q11 70 23 51 Z" fill="#ffffff"/><g id="symbol" color="#202020"><path d="M60 46 V69" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="60" cy="82" r="5" fill="currentColor"/></g></svg>
+diff --git a/translations/client_ru.ts b/translations/client_ru.ts
+index 570f0c6..adf7072 100644
+--- a/translations/client_ru.ts
++++ b/translations/client_ru.ts
+@@ -4375,6 +4375,10 @@ Downgrading versions is not possible immediately: changing from stable to enterp
+ </context>
+ <context>
+     <name>OCC::LegalNotice</name>
++    <message>
++        <source>&lt;p&gt;OKFlex Sync is an independently modified build. Upstream copyright notices are retained.&lt;/p&gt;</source>
++        <translation>&lt;p&gt;OKFlex Sync — независимая модифицированная сборка. Уведомления об авторских правах исходного проекта сохранены.&lt;/p&gt;</translation>
++    </message>
+     <message>
+         <location filename="../src/gui/legalnotice.ui" line="26"/>
+         <source>Legal notice</source>
+@@ -6382,6 +6386,14 @@ Server replied with error: %2</source>
+ </context>
+ <context>
+     <name>OCC::Theme</name>
++    <message>
++        <source>&lt;p&gt;Independent modified build based on Nextcloud Desktop 35.0.6. Not affiliated with or endorsed by Nextcloud GmbH. &lt;a href="https://github.com/Msrtk/nextcloud-desktop-build"&gt;Source code and build scripts&lt;/a&gt;.&lt;/p&gt;</source>
++        <translation>&lt;p&gt;Независимая модифицированная сборка на основе Nextcloud Desktop 35.0.6. Не связана с Nextcloud GmbH и не одобрена этой компанией. &lt;a href="https://github.com/Msrtk/nextcloud-desktop-build"&gt;Исходный код и сценарии сборки&lt;/a&gt;.&lt;/p&gt;</translation>
++    </message>
++    <message>
++        <source>&lt;br&gt;OKFlex R3 - based on Nextcloud Desktop 35.0.6. Updates: &lt;a href="https://github.com/Msrtk/nextcloud-desktop-build/releases"&gt;project releases&lt;/a&gt;.</source>
++        <translation>&lt;br&gt;OKFlex R3 — на основе Nextcloud Desktop 35.0.6. Обновления: &lt;a href="https://github.com/Msrtk/nextcloud-desktop-build/releases"&gt;выпуски проекта&lt;/a&gt;.</translation>
++    </message>
+     <message>
+         <location filename="../src/libsync/theme.cpp" line="471"/>
+         <source>%1 Desktop Client Version %2</source>

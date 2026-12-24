@@ -34,3 +34,7 @@ The desktop client derives from Nextcloud Desktop and ownCloud Desktop and retai
 Nextcloud and the Nextcloud logo are marks of their respective owner. See the [Nextcloud trademark guidelines](https://nextcloud.com/trademarks/). References to the upstream project identify compatibility and origin, not endorsement. For usage of the upstream software, see the [Nextcloud Desktop documentation](https://docs.nextcloud.com/server/latest/user_manual/en/desktop/index.html).
 
 This project includes AI-assisted changes, reviewed and tested through the build and validation process. Report issues with this modified client at [this repository](https://github.com/Msrtk/nextcloud-desktop-build/issues).
+
+### R3 final candidate revision
+
+English is the source language; new About and legal notice strings have Russian translations. State icons use a larger visible area. The MSI audit uses the native Windows Installer API in read-only mode. Installation metadata may reside in the 32-bit registry view while the update policy resides in the 64-bit view. This is an unsigned candidate, not an approved release. Same-version revision rollback and third-party redistribution review remain pending.
